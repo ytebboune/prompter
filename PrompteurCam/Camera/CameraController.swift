@@ -69,6 +69,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var audioLeft: Float = 0
     @Published private(set) var audioRight: Float = 0
     @Published private(set) var audioClipping = false
+    @Published private(set) var microphoneName = "Micro de l’iPhone"
     @Published private(set) var histogram: [Float] = []
     @Published private(set) var zebraImage: CGImage?
     @Published private(set) var peakingImage: CGImage?
@@ -143,6 +144,7 @@ final class CameraController: NSObject, ObservableObject {
         tools.gainDB = stored.audioGainDB
         session.sessionPreset = .inputPriority
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
+        session.automaticallyConfiguresApplicationAudioSession = false
         observeSession()
         refreshEstimate(width: pixelWidth, height: pixelHeight)
     }
@@ -683,6 +685,13 @@ private extension CameraController {
             self?.handleRuntimeError(note)
         })
         observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshMicrophoneRoute()
+        })
+        observers.append(NotificationCenter.default.addObserver(
             forName: .AVCaptureSessionWasInterrupted,
             object: session,
             queue: .main
@@ -744,6 +753,7 @@ private extension CameraController {
                 return
             }
             session.addInput(input)
+            addMicrophoneInput()
         } catch {
             session.commitConfiguration()
             publish { $0.errorMessage = "Impossible d’ouvrir la caméra."; $0.startInFlight = false }
@@ -767,11 +777,15 @@ private extension CameraController {
         if !readTools().recording { probeCodecs() }
         let shouldMeasure = !settings.didMeasureOnce && settings.exposureMode == .manual
         let running = session.isRunning
+        let microphone = Self.microphoneLabel()
+        let hasMic = session.inputs.contains { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.audio) == true }
         publish {
             $0.lenses = options
             $0.currentLensID = chosen.uniqueID
             $0.isFront = chosen.position == .front
+            $0.microphoneName = microphone
             $0.isRunning = running
+            if !hasMic { $0.statusMessage = "Le micro n’est pas entré dans la prise. La vidéo serait muette." }
             $0.startInFlight = false
             $0.errorMessage = nil
             if self.previewLayer != nil { $0.installRotation(for: chosen) }
@@ -795,6 +809,7 @@ private extension CameraController {
             return
         }
         session.addInput(input)
+        addMicrophoneInput()
         session.commitConfiguration()
         device = chosen
         applyFormat(settings, probe: true)
@@ -805,20 +820,67 @@ private extension CameraController {
         }
     }
 
-    /// Prépare le micro en mode tournage. Le micro reste celui de l’iPhone :
-    /// le Bluetooth ne sert ici qu’à l’écoute, pas à remplacer le micro.
+    /// Prépare le micro. Le profil Bluetooth « appels » est celui qui porte un micro sans fil.
     func activateAudioSession() {
         let audio = AVAudioSession.sharedInstance()
         do {
             try audio.setCategory(
                 .playAndRecord,
                 mode: .videoRecording,
-                options: [.defaultToSpeaker, .allowBluetoothA2DP]
+                options: [.defaultToSpeaker, .allowBluetooth]
             )
             try audio.setPreferredSampleRate(48_000)
             try audio.setActive(true)
+            try audio.setPreferredInput(Self.bluetoothMicrophone(in: audio))
         } catch {
             publish { $0.statusMessage = "Le micro n’a pas pu être préparé. Le son peut manquer." }
+        }
+    }
+
+    /// Branche le micro sur la session. Sans cette entrée, la vidéo n’a pas de piste son.
+    func addMicrophoneInput() {
+        let stale = session.inputs.compactMap { $0 as? AVCaptureDeviceInput }.filter { $0.device.hasMediaType(.audio) }
+        for input in stale { session.removeInput(input) }
+        guard let mic = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: mic),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+    }
+
+    /// Suit le branchement d’un micro Bluetooth tant qu’aucune prise n’est en cours.
+    func refreshMicrophoneRoute() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.activateAudioSession()
+            if !self.readTools().recording {
+                self.session.beginConfiguration()
+                self.addMicrophoneInput()
+                self.session.commitConfiguration()
+            }
+            let name = Self.microphoneLabel()
+            self.publish { $0.microphoneName = name }
+        }
+    }
+
+    /// Micro Bluetooth déjà connecté, s’il y en a un.
+    static func bluetoothMicrophone(in audio: AVAudioSession) -> AVAudioSessionPortDescription? {
+        audio.availableInputs?.first { $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE }
+    }
+
+    /// Nom du micro réellement utilisé, pour l’afficher à côté du niveau.
+    static func microphoneLabel() -> String {
+        guard let port = AVAudioSession.sharedInstance().currentRoute.inputs.first else {
+            return "Micro de l’iPhone"
+        }
+        switch port.portType {
+        case .builtInMic:
+            return "Micro de l’iPhone"
+        default:
+            let name = port.portName
+                .replacingOccurrences(of: "\u{0000}", with: "")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? "Micro branché" : String(name.prefix(40))
         }
     }
 

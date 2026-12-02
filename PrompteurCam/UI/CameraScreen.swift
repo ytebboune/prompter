@@ -76,7 +76,12 @@ struct CameraScreen: View {
                     ControlPanel(camera: camera, panel: panel) { self.panel = nil }
                 }
                 chips
-                AudioMeter(left: camera.audioLeft, right: camera.audioRight, clipping: camera.audioClipping)
+                AudioMeter(
+                    left: camera.audioLeft,
+                    right: camera.audioRight,
+                    clipping: camera.audioClipping,
+                    microphone: camera.microphoneName
+                )
                 dock
             }
             .padding(.horizontal, 12)

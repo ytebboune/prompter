@@ -66,7 +66,7 @@ final class VideoRecorder {
         queue.async { [weak self] in
             guard let self, self.accepting, self.started, !self.failed,
                   let input = self.audioInput, input.isReadyForMoreMediaData else { return }
-            if !input.append(sampleBuffer) {
+            if !input.append(sampleBuffer), self.writer?.status == .failed {
                 self.noteFailure()
             }
         }

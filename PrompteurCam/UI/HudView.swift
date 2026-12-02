@@ -49,6 +49,7 @@ struct AudioMeter: View {
     let left: Float
     let right: Float
     let clipping: Bool
+    var microphone = "Micro de l’iPhone"
 
     var body: some View {
         HStack(spacing: 8) {
@@ -60,9 +61,17 @@ struct AudioMeter: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(clipping ? Theme.rec : Theme.muted)
                 .frame(width: 32, alignment: .leading)
+            Text(microphone)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(clipping ? "Son saturé" : "Niveau du micro")
+        .accessibilityLabel(clipping ? "Son saturé, \(microphone)" : "Niveau du micro, \(microphone)")
     }
 
     /// Une barre de 0 à 1. La valeur vient déjà bornée du traitement audio.
