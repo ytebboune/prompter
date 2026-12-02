@@ -185,13 +185,19 @@ struct CameraScreen: View {
             .joined(separator: " · ")
     }
 
+    /// Nom court du rendu affiché sur le bouton.
+    private var lookButtonTitle: String {
+        let name = (camera.importedLookTitle ?? "TEAL").uppercased()
+        return name.count > 12 ? String(name.prefix(12)) : name
+    }
+
     /// Ligne du haut : durée, format réel, et état d’enregistrement.
     private var topBar: some View {
         HStack(alignment: .center, spacing: 8) {
             Button {
                 camera.selectLook(camera.look == .teal ? .off : .teal)
             } label: {
-                Text("TEAL")
+                Text(lookButtonTitle)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(camera.look == .teal ? Color.white : Theme.muted)
                     .padding(.horizontal, 8)
@@ -202,7 +208,7 @@ struct CameraScreen: View {
                     )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(camera.look == .teal ? "Rendu teal activé" : "Rendu teal coupé")
+            .accessibilityLabel(camera.look == .teal ? "Rendu \(camera.importedLookTitle ?? "teal") activé" : "Rendu coupé")
             HStack(spacing: 6) {
                 Circle()
                     .fill(camera.isRecording ? Theme.rec : Color.white.opacity(0.35))

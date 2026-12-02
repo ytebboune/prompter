@@ -149,6 +149,7 @@ struct SettingsSheet: View {
     @ObservedObject var camera: CameraController
     @ObservedObject var prompter: TeleprompterModel
     @State private var showFolderPicker = false
+    @State private var showCubePicker = false
 
     var body: some View {
         NavigationStack {
@@ -174,7 +175,12 @@ struct SettingsSheet: View {
                     picker("Rendu de la visée", LookChoice.allCases, id: \.self, label: \.label, selection: camera.look) {
                         camera.selectLook($0)
                     }
-                    Text("Teal teinte les ombres en bleu-vert et réchauffe les peaux, seulement à l’écran. Le fichier reste tel que le capteur l’a enregistré.")
+                    if let title = camera.importedLookTitle {
+                        Text(title)
+                        Button("Retirer ce rendu", role: .destructive, action: camera.clearImportedLook)
+                    }
+                    Button("Importer un fichier .cube") { showCubePicker = true }
+                    Text("Pour le même rendu : dans l’autre app, exporte Cinema Teal en .cube, puis importe-le ici. Il ne colore que la visée.")
                         .font(.footnote)
                     if camera.colorSpace.isLogOrHDR {
                         Text("Le fichier Log paraît plat dans Photos. C’est le signal prévu pour l’étalonnage.")
@@ -265,6 +271,15 @@ struct SettingsSheet: View {
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
                 camera.chooseTakeFolder(url)
+            }
+        }
+        .fileImporter(
+            isPresented: $showCubePicker,
+            allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                camera.importLookCube(url)
             }
         }
     }

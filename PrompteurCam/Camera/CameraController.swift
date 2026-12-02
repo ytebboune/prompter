@@ -33,6 +33,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var colorSpace: ColorSpaceChoice
     @Published private(set) var look: LookChoice
     @Published private(set) var lookImage: UIImage?
+    @Published private(set) var importedLookTitle: String?
     @Published private(set) var codec: VideoCodecChoice
     @Published private(set) var quality: QualityLevel
     @Published private(set) var audioFormat: AudioFormatChoice
@@ -155,6 +156,10 @@ final class CameraController: NSObject, ObservableObject {
         tools.gainDB = stored.audioGainDB
         tools.look = look
         tools.gradeLog = stored.colorSpace.isLogOrHDR
+        if let table = CubeStore.load() {
+            importedLookTitle = table.title
+            lookRenderer.install(table)
+        }
         session.sessionPreset = .inputPriority
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
         session.automaticallyConfiguresApplicationAudioSession = false
@@ -257,12 +262,52 @@ final class CameraController: NSObject, ObservableObject {
         commitCameraChange(reformat: true)
     }
 
-    /// Active ou coupe le rendu teal de la visée. Le fichier enregistré ne change pas.
+    /// Active ou coupe le rendu de la visée. Le fichier enregistré ne change pas.
     func selectLook(_ value: LookChoice) {
         look = value
         if value == .off { lookImage = nil }
         updateTools { $0.look = value }
         LookStore.save(value)
+    }
+
+    /// Copie un .cube exporté ailleurs et l’utilise pour la visée. Le chemin d’origine n’est pas conservé.
+    func importLookCube(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard url.pathExtension.lowercased() == "cube" else {
+            errorMessage = "Choisis un fichier .cube."
+            return
+        }
+        let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+        guard info?.isDirectory != true, let bytes = info?.fileSize, bytes > 0, bytes <= CubeFile.maxBytes else {
+            errorMessage = "Ce fichier est vide ou trop lourd."
+            return
+        }
+        guard let data = try? Data(contentsOf: url),
+              data.count <= CubeFile.maxBytes,
+              let table = CubeFile.parse(data) else {
+            errorMessage = "Ce cube n’est pas un LUT 17 ou 33 utilisable."
+            return
+        }
+        guard CubeStore.save(table) else {
+            errorMessage = "Le rendu n’a pas pu être enregistré."
+            return
+        }
+        importedLookTitle = table.title
+        lookRenderer.install(table)
+        lookImage = nil
+        selectLook(.teal)
+        errorMessage = nil
+        statusMessage = "Visée : \(table.title)."
+    }
+
+    /// Revient au rendu intégré. Le fichier importé est effacé de l’app.
+    func clearImportedLook() {
+        CubeStore.clear()
+        importedLookTitle = nil
+        lookRenderer.install(nil)
+        lookImage = nil
+        statusMessage = "Rendu d’origine rétabli."
     }
 
     /// Choisit le codec. Le débit ne s’applique pas au ProRes.
