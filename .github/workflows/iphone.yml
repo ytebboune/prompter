@@ -1,0 +1,58 @@
+# Compile Prompteur Cam sur un Mac loué par GitHub, sans Mac à la maison.
+# Le fichier produit n'est pas signé. Sideloadly, sur Windows, le signe
+# avec l'identifiant Apple de l'utilisateur et l'installe sur l'iPhone.
+
+name: Compiler pour iPhone
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+
+      - name: Voir la version de Xcode
+        run: xcodebuild -version
+
+      - name: Compiler pour iPhone
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project PrompteurCam.xcodeproj \
+            -scheme PrompteurCam \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Empaqueter l'application
+        run: |
+          set -euo pipefail
+          APP="$(find "$RUNNER_TEMP/derived/Build/Products" -path '*iphoneos*' -name 'PrompteurCam.app' -type d | head -n 1)"
+          test -n "$APP"
+          test -d "$APP"
+          STAGE="$RUNNER_TEMP/stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+          rm -rf "$STAGE/Payload/PrompteurCam.app/_CodeSignature"
+          (cd "$STAGE" && zip -qry "$GITHUB_WORKSPACE/PrompteurCam-non-signe.ipa" Payload)
+          unzip -t "$GITHUB_WORKSPACE/PrompteurCam-non-signe.ipa"
+
+      - name: Publier le fichier à télécharger
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrompteurCam-iphone
+          path: PrompteurCam-non-signe.ipa
+          retention-days: 14
+          if-no-files-found: error

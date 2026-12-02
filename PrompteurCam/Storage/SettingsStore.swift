@@ -1,0 +1,126 @@
+import Foundation
+
+/// Réglages de prise de vue mémorisés sur l’appareil. Pas de compte, pas de réseau.
+struct CameraSettings: Codable, Equatable {
+    var lensID: String? = nil
+    var resolution: ResolutionBucket = .p1080
+    var fps: Double = 30
+    var colorSpace: ColorSpaceChoice = .sdr
+    var codec: VideoCodecChoice = .hevc
+    var quality: QualityLevel = .high
+    var audioFormat: AudioFormatChoice = .aac
+    var exposureMode: ExposureModeChoice = .manual
+    var shutterAngle: Double = 180
+    var iso: Float = 100
+    var exposureBias: Float = 0
+    var whiteBalanceMode: WhiteBalanceModeChoice = .locked
+    var kelvin: Float = 5600
+    var tint: Float = 0
+    var focusMode: FocusModeChoice = .continuous
+    var lensPosition: Float = 0.6
+    var zoom: Float = 1
+    var stabilization: Bool = false
+    var zebras: Bool = false
+    var zebraIRE: Float = 95
+    var peaking: Bool = false
+    var histogram: Bool = false
+    var grid: Bool = true
+    var audioGainDB: Float = 0
+    var didMeasureOnce: Bool = false
+    var didSeeTip: Bool = false
+}
+
+/// Texte et défilement du prompteur, séparés des réglages image.
+struct PrompterSettings: Codable, Equatable {
+    var script: String
+    var speed: Double = 68
+    var fontSize: Double = 34
+    var mirrored: Bool = false
+    var scrim: Double = 0.28
+    var countdown: Bool = true
+    var scrollWithRecord: Bool = true
+
+    static let empty = PrompterSettings(script: Self.sample)
+
+    /// Texte proposé au premier lancement pour essayer le défilement tout de suite.
+    static let sample = """
+    Regarde l’objectif, juste au-dessus de la ligne jaune.
+
+    Le texte défile tout seul. Si tu perds le fil, mets pause, puis reprends.
+
+    Ces phrases restent sur l’écran. Elles ne sont pas filmées.
+
+    Quand l’exposition te convient, verrouille-la. L’image ne bougera plus toute seule.
+    """
+}
+
+/// Lecture et écriture locales des réglages. Le JSON illisible est ignoré, jamais évalué.
+enum SettingsStore {
+    private static let cameraKey = "prompteur.cam.camera.v1"
+    private static let prompterKey = "prompteur.cam.prompter.v1"
+    private static let maxScriptLength = 40_000
+
+    /// Charge les réglages image, ou les valeurs d’usine si rien n’est enregistré.
+    static func loadCamera() -> CameraSettings {
+        sanitize(load(CameraSettings.self, key: cameraKey) ?? CameraSettings())
+    }
+
+    /// Charge le prompteur. Le premier lancement reçoit un texte d’exemple.
+    static func loadPrompter() -> PrompterSettings {
+        let stored = load(PrompterSettings.self, key: prompterKey) ?? .empty
+        return sanitize(stored)
+    }
+
+    /// Enregistre les réglages image. Un échec d’écriture n’empêche pas de filmer.
+    static func save(_ settings: CameraSettings) {
+        save(sanitize(settings), key: cameraKey)
+    }
+
+    /// Enregistre le texte et la vitesse du prompteur.
+    static func save(_ settings: PrompterSettings) {
+        save(sanitize(settings), key: prompterKey)
+    }
+
+    /// Ramène chaque champ dans une plage sûre avant de l’utiliser ou de le stocker.
+    static func sanitize(_ settings: CameraSettings) -> CameraSettings {
+        var copy = settings
+        if !ResolutionBucket.allCases.contains(copy.resolution) { copy.resolution = .p1080 }
+        if !CameraMath.standardFrameRates.contains(where: { abs($0 - copy.fps) < 0.05 }) {
+            copy.fps = 30
+        }
+        copy.shutterAngle = CameraMath.clamp(copy.shutterAngle, min: 1, max: 360)
+        copy.iso = CameraMath.clamp(copy.iso.isFinite ? copy.iso : 100, min: 20, max: 12_800)
+        copy.exposureBias = CameraMath.clamp(copy.exposureBias.isFinite ? copy.exposureBias : 0, min: -3, max: 3)
+        copy.kelvin = CameraMath.clamp(copy.kelvin.isFinite ? copy.kelvin : 5600, min: 2500, max: 10_000)
+        copy.tint = CameraMath.clamp(copy.tint.isFinite ? copy.tint : 0, min: -50, max: 50)
+        copy.lensPosition = CameraMath.clamp(copy.lensPosition.isFinite ? copy.lensPosition : 0.6, min: 0, max: 1)
+        copy.zoom = CameraMath.clamp(copy.zoom.isFinite ? copy.zoom : 1, min: 1, max: 16)
+        copy.zebraIRE = CameraMath.clamp(copy.zebraIRE.isFinite ? copy.zebraIRE : 95, min: 70, max: 100)
+        copy.audioGainDB = CameraMath.clamp(copy.audioGainDB.isFinite ? copy.audioGainDB : 0, min: -24, max: 24)
+        copy.lensID = copy.lensID?.prefix(128).description
+        return copy
+    }
+
+    /// Limite la taille du texte pour ne pas remplir la mémoire du téléphone.
+    static func sanitize(_ settings: PrompterSettings) -> PrompterSettings {
+        var copy = settings
+        let script = String(copy.script.prefix(maxScriptLength))
+        copy.script = script
+        copy.speed = CameraMath.clamp(copy.speed.isFinite ? copy.speed : 68, min: 16, max: 240)
+        copy.fontSize = CameraMath.clamp(copy.fontSize.isFinite ? copy.fontSize : 34, min: 22, max: 72)
+        copy.scrim = CameraMath.clamp(copy.scrim.isFinite ? copy.scrim : 0.28, min: 0, max: 0.75)
+        return copy
+    }
+
+    /// Décode un JSON déjà écrit par cette app. Toute autre donnée est écartée.
+    private static func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    /// Encode et stocke. Les erreurs restent silencieuses : la prise en cours n’est pas perdue.
+    private static func save<T: Encodable>(_ value: T, key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+}
