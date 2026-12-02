@@ -76,6 +76,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var timecode = "00:00:00:00"
     @Published private(set) var reviewURL: URL?
     @Published private(set) var reviewNote: String?
+    @Published private(set) var copyProgress: Double?
     @Published private(set) var takeFolderName = TakeDestination.localTitle
     @Published private(set) var hasCustomTakeFolder = false
 
@@ -492,8 +493,8 @@ final class CameraController: NSObject, ObservableObject {
 
     /// Démarre une prise. Retourne faux si le disque ou le codec refuse.
     @discardableResult
-    func startRecording() -> Bool {
-        guard isRunning, !isRecording else { return false }
+    func startRecording(scriptTitle: String) -> Bool {
+        guard isRunning, !isRecording, copyProgress == nil else { return false }
         if !ensureDiskSpace() { return false }
         let transform = CGAffineTransform(rotationAngle: captureAngle * .pi / 180)
         let bitrate = codec.isProRes ? nil : CameraMath.videoBitrate(bucket: resolution, fps: fps, quality: quality)
@@ -502,7 +503,8 @@ final class CameraController: NSObject, ObservableObject {
                 codec: codec,
                 bitrate: bitrate,
                 audioFormat: audioFormat,
-                transform: transform
+                transform: transform,
+                title: scriptTitle
             )
         } catch {
             errorMessage = error.localizedDescription
@@ -535,21 +537,31 @@ final class CameraController: NSObject, ObservableObject {
                 return
             }
             if TakeDestination.hasChoice {
-                statusMessage = "Copie vers le dossier choisi…"
+                statusMessage = "Copie vers \(TakeDestination.displayName)…"
+                copyProgress = 0
             }
-            let placed = await Task.detached(priority: .userInitiated) {
-                TakeDestination.place(local: url)
-            }.value
-            guard VideoRecorder.isManagedTake(placed.url) else {
-                placed.access?.close()
-                errorMessage = "La prise n’a pas pu être vérifiée."
-                return
+            let placed = await Self.copyTake(url) { [weak self] fraction in
+                self?.copyProgress = fraction
             }
-            releaseReviewAccess()
-            reviewAccess = placed.access
-            reviewNote = placed.notice
-            reviewURL = placed.url
-            if let notice = placed.notice { statusMessage = notice }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.copyProgress = nil
+                guard VideoRecorder.isManagedTake(placed.url) else {
+                    placed.access?.close()
+                    self.errorMessage = "La prise n’a pas pu être vérifiée."
+                    return
+                }
+                self.releaseReviewAccess()
+                self.reviewAccess = placed.access
+                self.reviewNote = placed.notice
+                self.reviewURL = placed.url
+                if placed.diskDisconnected {
+                    self.errorMessage = placed.notice
+                    self.statusMessage = nil
+                } else if let notice = placed.notice {
+                    self.statusMessage = notice
+                }
+            }
         case .failure(let error):
             if case .notStarted = error, recordedCodec.isProRes {
                 errorMessage = "ProRes n’est pas disponible avec cet objectif ou cette cadence. Passe en HEVC, ou choisis 1080p."
@@ -628,6 +640,18 @@ final class CameraController: NSObject, ObservableObject {
             releaseReviewAccess()
         } catch {
             errorMessage = "La prise n’a pas pu être effacée."
+        }
+    }
+
+    /// Copie hors du fil principal, et ramène l’avancement sur le fil de l’écran.
+    private static func copyTake(_ url: URL, onProgress: @escaping (Double) -> Void) async -> PlacedTake {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let placed = TakeDestination.place(local: url) { fraction in
+                    DispatchQueue.main.async { onProgress(fraction) }
+                }
+                continuation.resume(returning: placed)
+            }
         }
     }
 

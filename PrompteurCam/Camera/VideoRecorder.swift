@@ -37,10 +37,11 @@ final class VideoRecorder {
         codec: VideoCodecChoice,
         bitrate: Int?,
         audioFormat: AudioFormatChoice,
-        transform: CGAffineTransform
+        transform: CGAffineTransform,
+        title: String
     ) throws -> URL {
         let folder = try Self.prisesFolder()
-        let destination = folder.appendingPathComponent(Self.fileName())
+        let destination = Self.uniqueFileURL(title: title, in: folder)
         queue.sync {
             self.reset()
             self.url = destination
@@ -255,12 +256,61 @@ final class VideoRecorder {
         return folder
     }
 
-    /// Nom de fichier issu de la date, jamais du texte du prompteur.
-    static func fileName() -> String {
+    /// Nom du type Intro-2026-12-02.mov. Le titre est réduit à des lettres et des chiffres.
+    static func fileName(title: String, on date: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        return "prise-\(formatter.string(from: Date())).mov"
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        let name = "\(slug(from: title))-\(formatter.string(from: date)).mov"
+        return isGeneratedName(name) ? name : "prise-\(formatter.string(from: date)).mov"
+    }
+
+    /// Adresse libre dans le dossier, sans écraser une prise du même jour.
+    static func uniqueFileURL(title: String, in folder: URL) -> URL {
+        let base = fileName(title: title)
+        var candidate = folder.appendingPathComponent(base)
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path), counter < 100 {
+            guard let next = addingCounter(base, counter) else { break }
+            candidate = folder.appendingPathComponent(next)
+            counter += 1
+        }
+        return candidate
+    }
+
+    /// Garde lettres, chiffres et traits. Le résultat ne peut pas servir de chemin.
+    static func slug(from title: String) -> String {
+        var result = ""
+        var pendingHyphen = false
+        for scalar in title.unicodeScalars {
+            let letter = CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar)
+            if letter {
+                if pendingHyphen, !result.isEmpty { result.append("-") }
+                pendingHyphen = false
+                result.unicodeScalars.append(scalar)
+            } else if scalar == "-" || CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                pendingHyphen = true
+            }
+            if result.count >= 40 { break }
+        }
+        while result.hasSuffix("-") { result.removeLast() }
+        let slug = result.isEmpty ? "prise" : result
+        return String(slug.prefix(40))
+    }
+
+    /// Ajoute un numéro de prise, en remplaçant celui qui existe déjà.
+    static func addingCounter(_ name: String, _ counter: Int) -> String? {
+        guard (2...99).contains(counter), name.lowercased().hasSuffix(".mov") else { return nil }
+        var parts = String(name.dropLast(4)).split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        if let last = parts.last, (1...2).contains(last.count), last.allSatisfy(\.isNumber) {
+            var rest = parts
+            rest.removeLast()
+            if isTakeBody(rest) { parts = rest }
+        }
+        parts.append(String(counter))
+        let candidate = parts.joined(separator: "-") + ".mov"
+        return isGeneratedName(candidate) ? candidate : nil
     }
 
     /// Espace libre en octets, ou nil si le système ne le dit pas.
@@ -286,20 +336,48 @@ final class VideoRecorder {
         return file.deletingLastPathComponent().path == root.path
     }
 
-    /// Le nom vient de la date. Un nom fourni par ailleurs est refusé.
+    /// Accepte Intro-2026-12-02.mov, un numéro, ou l’ancien nom avec l’heure. Rien d’autre.
     static func isGeneratedName(_ name: String) -> Bool {
-        guard name.count < 40, !name.contains("/"), !name.contains("..") else { return false }
-        guard name.hasPrefix("prise-"), name.lowercased().hasSuffix(".mov") else { return false }
-        let stem = String(name.dropLast(4))
-        let parts = stem.split(separator: "-")
-        guard parts.count == 5 || parts.count == 6 else { return false }
-        guard parts[0] == "prise" else { return false }
-        guard parts[1].count == 4, parts[2].count == 2, parts[3].count == 2, parts[4].count == 6 else { return false }
-        guard parts[1...4].allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return false }
-        if parts.count == 6 {
-            guard (1...2).contains(parts[5].count), parts[5].allSatisfy(\.isNumber) else { return false }
+        guard (15...90).contains(name.count), name.lowercased().hasSuffix(".mov") else { return false }
+        guard !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0") else { return false }
+        let parts = String(name.dropLast(4)).split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.contains(where: \.isEmpty), let last = parts.last else { return false }
+        if (1...2).contains(last.count), last.allSatisfy(\.isNumber) {
+            var rest = parts
+            rest.removeLast()
+            if isTakeBody(rest) { return true }
         }
-        return true
+        return isTakeBody(parts)
+    }
+
+    /// Corps d’un nom : titre, date, et éventuellement l’heure des anciens fichiers.
+    static func isTakeBody(_ parts: [String]) -> Bool {
+        guard !parts.isEmpty else { return false }
+        if let last = parts.last, last.count == 6, last.allSatisfy(\.isNumber) {
+            return isDate(Array(parts.dropLast()))
+        }
+        return isDate(parts)
+    }
+
+    /// Vrai si les trois derniers morceaux sont année, mois et jour, et si le titre est sain.
+    private static func isDate(_ parts: [String]) -> Bool {
+        guard parts.count >= 4 else { return false }
+        let day = parts[parts.count - 1]
+        let month = parts[parts.count - 2]
+        let year = parts[parts.count - 3]
+        let slug = parts.dropLast(3)
+        guard year.count == 4, month.count == 2, day.count == 2 else { return false }
+        guard year.allSatisfy(\.isNumber), month.allSatisfy(\.isNumber), day.allSatisfy(\.isNumber) else { return false }
+        guard (1...12).contains(Int(month) ?? 0), (1...31).contains(Int(day) ?? 0) else { return false }
+        return !slug.isEmpty && slug.allSatisfy(isSlugPiece)
+    }
+
+    /// Un morceau de titre : lettres ou chiffres, jamais un chemin.
+    private static func isSlugPiece(_ piece: String) -> Bool {
+        guard !piece.isEmpty, piece.count <= 40 else { return false }
+        return piece.unicodeScalars.allSatisfy {
+            CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
+        }
     }
 
     /// Raccourcit un message système trop long pour le bandeau.
@@ -315,6 +393,7 @@ struct PlacedTake: @unchecked Sendable {
     var url: URL
     var notice: String?
     var access: ScopedFolder?
+    var diskDisconnected = false
 }
 
 /// Garde ouvert l’accès au dossier choisi le temps de copier ou de relire.
@@ -397,7 +476,7 @@ enum TakeDestination {
     }
 
     /// Copie une prise locale vers le dossier choisi. En cas d’échec, l’original reste sur l’iPhone.
-    static func place(local: URL) -> PlacedTake {
+    static func place(local: URL, onProgress: @escaping @Sendable (Double) -> Void) -> PlacedTake {
         guard let appFolder = try? VideoRecorder.prisesFolder(), VideoRecorder.containsTake(local, in: appFolder) else {
             return PlacedTake(url: local, notice: nil, access: nil)
         }
@@ -415,25 +494,76 @@ enum TakeDestination {
             scope.close()
             return PlacedTake(url: local, notice: "La copie a été refusée. La prise reste dans l’iPhone.", access: nil)
         }
-        if let free = VideoRecorder.freeBytes(at: scope.url),
-           let size = try? local.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           Int64(size) + 20_000_000 > free {
+        let size = (try? local.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        if let free = VideoRecorder.freeBytes(at: scope.url), size + 20_000_000 > free {
             scope.close()
             return PlacedTake(url: local, notice: "Le disque n’a plus assez de place. La prise reste dans l’iPhone.", access: nil)
         }
         do {
-            try FileManager.default.copyItem(at: local, to: target)
+            try copyInChunks(from: local, to: target, folder: scope.url, total: size, onProgress: onProgress)
             let copied = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard copied > 0 else { throw CocoaError(.fileWriteUnknown) }
             try? FileManager.default.removeItem(at: local)
+            onProgress(1)
             return PlacedTake(url: target, notice: "Prise copiée dans \(displayName).", access: scope)
         } catch {
             if FileManager.default.fileExists(atPath: target.path) {
                 try? FileManager.default.removeItem(at: target)
             }
+            let gone = diskWasLost(error, folder: scope.url)
             scope.close()
+            if gone {
+                return PlacedTake(
+                    url: local,
+                    notice: "Le disque s’est débranché pendant la copie. La prise reste dans l’iPhone.",
+                    access: nil,
+                    diskDisconnected: true
+                )
+            }
             return PlacedTake(url: local, notice: "La copie vers le disque a échoué. La prise reste dans l’iPhone.", access: nil)
         }
+    }
+
+    /// Copie par blocs d’un mégaoctet, pour pouvoir afficher l’avancement et voir un disque parti.
+    private static func copyInChunks(
+        from source: URL,
+        to destination: URL,
+        folder: URL,
+        total: Int64,
+        onProgress: (Double) -> Void
+    ) throws {
+        guard total > 0 else { throw CocoaError(.fileReadUnknown) }
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let reader = try FileHandle(forReadingFrom: source)
+        let writer = try FileHandle(forWritingTo: destination)
+        defer {
+            try? reader.close()
+            try? writer.close()
+        }
+        var done: Int64 = 0
+        onProgress(0)
+        while done < total {
+            if !FileManager.default.fileExists(atPath: folder.path) {
+                throw POSIXError(.ENODEV)
+            }
+            let chunk = try reader.read(upToCount: 1024 * 1024) ?? Data()
+            if chunk.isEmpty { break }
+            try writer.write(contentsOf: chunk)
+            done += Int64(chunk.count)
+            onProgress(min(1, Double(done) / Double(total)))
+        }
+        try writer.synchronize()
+        guard done == total else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// Vrai si l’erreur ressemble à un volume qui a disparu, pas à un simple manque de place.
+    private static func diskWasLost(_ error: Error, folder: URL) -> Bool {
+        if !FileManager.default.fileExists(atPath: folder.path) { return true }
+        let ns = error as NSError
+        if ns.domain == NSPOSIXErrorDomain, [2, 5, 6, 19, 32, 57].contains(ns.code) { return true }
+        return false
     }
 
     /// Nom visible, une seule ligne, sans servir de chemin.
@@ -456,13 +586,13 @@ enum TakeDestination {
     /// Évite d’écraser une prise déjà présente dans le dossier choisi.
     private static func uniqueFile(named name: String, in folder: URL) -> URL {
         guard VideoRecorder.isGeneratedName(name) else {
-            return folder.appendingPathComponent(VideoRecorder.fileName())
+            return VideoRecorder.uniqueFileURL(title: "prise", in: folder)
         }
         var candidate = folder.appendingPathComponent(name)
         var suffix = 2
         while FileManager.default.fileExists(atPath: candidate.path), suffix < 100 {
-            let stem = String(name.dropLast(4))
-            candidate = folder.appendingPathComponent("\(stem)-\(suffix).mov")
+            guard let next = VideoRecorder.addingCounter(name, suffix) else { break }
+            candidate = folder.appendingPathComponent(next)
             suffix += 1
         }
         return candidate

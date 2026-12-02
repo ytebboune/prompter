@@ -63,7 +63,8 @@ struct CameraScreen: View {
                 topBar
                 if camera.isRunning, !camera.didSeeTip { tip }
                 if let message = camera.errorMessage { banner(message, warning: true) }
-                if let message = camera.statusMessage { banner(message, warning: false) }
+                if let message = camera.statusMessage, camera.copyProgress == nil { banner(message, warning: false) }
+                if let progress = camera.copyProgress { copyCard(progress) }
                 Spacer()
                     .allowsHitTesting(false)
                 if camera.histogramEnabled, !camera.histogram.isEmpty {
@@ -76,6 +77,7 @@ struct CameraScreen: View {
                     ControlPanel(camera: camera, panel: panel) { self.panel = nil }
                 }
                 chips
+                scriptControls
                 AudioMeter(
                     left: camera.audioLeft,
                     right: camera.audioRight,
@@ -232,6 +234,40 @@ struct CameraScreen: View {
         }
     }
 
+    /// Phrase précédente ou suivante, et vitesse, sans ouvrir les réglages.
+    private var scriptControls: some View {
+        HStack(spacing: 8) {
+            phraseButton("Phrase précédente", system: "backward.fill") { prompter.jumpSentences(-1) }
+            VStack(spacing: 2) {
+                Slider(
+                    value: Binding(get: { prompter.speed }, set: { prompter.setSpeed($0) }),
+                    in: 16...240
+                )
+                .tint(Theme.amber)
+                Text("Vitesse \(Int(prompter.speed.rounded()))")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+            }
+            phraseButton("Phrase suivante", system: "forward.fill") { prompter.jumpSentences(1) }
+        }
+        .padding(8)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Petit bouton de phrase. Le fond confirme le toucher.
+    private func phraseButton(_ label: String, system: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: system)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(DockPressStyle())
+        .accessibilityLabel(label)
+    }
+
     /// Lecture du texte, enregistrement, accès aux textes et aux réglages.
     private var dock: some View {
         HStack(spacing: 8) {
@@ -259,7 +295,7 @@ struct CameraScreen: View {
                     .frame(width: camera.isRecording ? 26 : 52, height: camera.isRecording ? 26 : 52)
             }
         }
-        .disabled(!camera.isRunning && !camera.isRecording)
+        .disabled((!camera.isRunning && !camera.isRecording) || camera.copyProgress != nil)
         .accessibilityLabel(camera.isRecording ? "Arrêter l’enregistrement" : "Enregistrer")
     }
 
@@ -296,6 +332,25 @@ struct CameraScreen: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.92))
+    }
+
+    /// Avancement de la copie vers le disque, pour montrer que l’app travaille encore.
+    private func copyCard(_ progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(camera.statusMessage ?? "Copie vers le disque…")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+            ProgressView(value: min(max(progress, 0), 1))
+                .tint(Theme.amber)
+            Text("\(Int((min(max(progress, 0), 1) * 100).rounded())) %")
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(Theme.amber)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Copie vers le disque, \(Int((progress * 100).rounded())) pour cent")
     }
 
     /// Bandeau d’erreur ou d’information. Toucher le ferme.
@@ -402,7 +457,7 @@ struct CameraScreen: View {
 
     /// Démarre l’enregistrement, et le texte si l’option est cochée.
     private func beginTake() {
-        guard camera.startRecording() else { return }
+        guard camera.startRecording(scriptTitle: prompter.title) else { return }
         if prompter.scrollWithRecord {
             prompter.restart()
             prompter.play()

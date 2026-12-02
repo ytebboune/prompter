@@ -73,6 +73,31 @@ final class TeleprompterModel: ObservableObject {
         isPlaying = false
     }
 
+    /// Recule ou avance d’une phrase, sans remonter tout le texte.
+    func jumpSentences(_ delta: Int) {
+        guard !sentenceEnds.isEmpty, delta != 0 else { return }
+        let current = sentenceEnds.firstIndex { $0 > offset + 1 } ?? (sentenceEnds.count - 1)
+        let target = min(max(0, current + delta), sentenceEnds.count - 1)
+        let start: CGFloat = target == 0 ? 0 : sentenceEnds[target - 1] + sentenceSpacing
+        offset = min(maxOffset, max(0, start))
+    }
+
+    /// Mémorise la hauteur de chaque phrase pour savoir où sauter.
+    func updateSentenceLayout(_ heights: [Int: CGFloat], expected: Int, spacing: CGFloat) {
+        guard expected > 0, heights.count == expected, heights.values.allSatisfy({ $0 > 1 }) else { return }
+        var ends: [CGFloat] = []
+        var y: CGFloat = 0
+        for index in 0..<expected {
+            y += heights[index] ?? 0
+            ends.append(y)
+            if index != expected - 1 { y += spacing }
+        }
+        guard !Self.close(ends, sentenceEnds) else { return }
+        sentenceEnds = ends
+        sentenceSpacing = spacing
+        if abs(y - textHeight) > 0.5 { textHeight = y }
+    }
+
     /// Affiche un texte déjà enregistré et le place en tête de la mémoire.
     func use(_ item: SavedScript) {
         remember(title: item.title, body: item.body, id: item.id)
@@ -177,6 +202,48 @@ final class TeleprompterModel: ObservableObject {
     /// Distance à parcourir pour amener la dernière ligne sur le repère.
     private var maxOffset: CGFloat {
         max(0, textHeight - CGFloat(fontSize * 1.35))
+    }
+
+    private var sentenceEnds: [CGFloat] = []
+    private var sentenceSpacing: CGFloat = 0
+
+    /// Vrai si deux séries de hauteurs ne diffèrent que d’un demi-pixel.
+    private static func close(_ lhs: [CGFloat], _ rhs: [CGFloat]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        return zip(lhs, rhs).allSatisfy { abs($0 - $1) < 0.5 }
+    }
+}
+
+/// Découpe un script en phrases, pour pouvoir y revenir une par une.
+enum ScriptSentences {
+    /// Garde la ponctuation avec la phrase. Une ligne seule compte aussi comme une phrase.
+    static func split(_ script: String) -> [String] {
+        var sentences: [String] = []
+        var current = ""
+        func flush() {
+            let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { sentences.append(trimmed) }
+            current = ""
+        }
+        var index = script.startIndex
+        while index < script.endIndex {
+            let character = script[index]
+            current.append(character)
+            let next = script.index(after: index)
+            if character == "\n" {
+                flush()
+            } else if ".!?…".contains(character) {
+                let boundary = next == script.endIndex || script[next].isWhitespace
+                if boundary { flush() }
+            }
+            index = next
+        }
+        flush()
+        if sentences.isEmpty {
+            let trimmed = script.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { sentences = [String(trimmed.prefix(40_000))] }
+        }
+        return sentences
     }
 }
 
