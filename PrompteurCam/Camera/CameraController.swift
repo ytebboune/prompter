@@ -1351,14 +1351,7 @@ private extension CameraController {
             $0.previewAngle = angle
             $0.mirror = mirrored
         }
-        guard let connection = previewLayer?.connection else { return }
-        if connection.isVideoRotationAngleSupported(angle) {
-            connection.videoRotationAngle = angle
-        }
-        if connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = isFront
-        }
+        previewView?.setPreview(angle: angle, mirrored: mirrored)
     }
 
     /// Envoie une copie réduite et colorée à l’écran. L’image écrite dans le fichier reste celle du capteur.

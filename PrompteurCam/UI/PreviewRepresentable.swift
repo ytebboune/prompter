@@ -31,6 +31,8 @@ final class PreviewUIView: UIView {
     let cameraView = CameraPreviewView()
     var previewLayer: AVCaptureVideoPreviewLayer { cameraView.previewLayer }
     private let gradedView = UIImageView()
+    private var rotationAngle: CGFloat = 90
+    private var wantsMirror = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -52,6 +54,25 @@ final class PreviewUIView: UIView {
         super.layoutSubviews()
         cameraView.frame = bounds
         gradedView.frame = bounds
+        applyConnection()
+    }
+
+    /// Mémorise le redressement. Il est reposé dès que la connexion de la visée existe.
+    func setPreview(angle: CGFloat, mirrored: Bool) {
+        rotationAngle = angle
+        wantsMirror = mirrored
+        applyConnection()
+    }
+
+    /// Aligne la visée directe : debout, et en miroir pour la caméra avant.
+    private func applyConnection() {
+        guard let connection = previewLayer.connection else { return }
+        if connection.isVideoRotationAngleSupported(rotationAngle) {
+            connection.videoRotationAngle = rotationAngle
+        }
+        guard connection.isVideoMirroringSupported else { return }
+        connection.automaticallyAdjustsVideoMirroring = false
+        connection.isVideoMirrored = wantsMirror
     }
 
     /// Pose le rendu coloré au-dessus de la visée. Sans image, la caméra directe réapparaît.
