@@ -496,14 +496,14 @@ final class CameraController: NSObject, ObservableObject {
     func startRecording(scriptTitle: String) -> Bool {
         guard isRunning, !isRecording, copyProgress == nil else { return false }
         if !ensureDiskSpace() { return false }
-        let transform = CGAffineTransform(rotationAngle: captureAngle * .pi / 180)
         let bitrate = codec.isProRes ? nil : CameraMath.videoBitrate(bucket: resolution, fps: fps, quality: quality)
         do {
             _ = try recorder.start(
                 codec: codec,
                 bitrate: bitrate,
                 audioFormat: audioFormat,
-                transform: transform,
+                angle: captureAngle,
+                mirror: isFront,
                 title: scriptTitle
             )
         } catch {

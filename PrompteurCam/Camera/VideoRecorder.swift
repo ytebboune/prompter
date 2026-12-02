@@ -37,7 +37,8 @@ final class VideoRecorder {
         codec: VideoCodecChoice,
         bitrate: Int?,
         audioFormat: AudioFormatChoice,
-        transform: CGAffineTransform,
+        angle: CGFloat,
+        mirror: Bool,
         title: String
     ) throws -> URL {
         let folder = try Self.prisesFolder()
@@ -48,7 +49,8 @@ final class VideoRecorder {
             self.pendingCodec = codec
             self.pendingBitrate = bitrate
             self.pendingAudio = audioFormat
-            self.pendingTransform = transform
+            self.pendingAngle = angle
+            self.pendingMirror = mirror
             self.accepting = true
         }
         return destination
@@ -113,7 +115,8 @@ final class VideoRecorder {
     private var pendingCodec: VideoCodecChoice = .hevc
     private var pendingBitrate: Int?
     private var pendingAudio: AudioFormatChoice = .aac
-    private var pendingTransform: CGAffineTransform = .identity
+    private var pendingAngle: CGFloat = 90
+    private var pendingMirror = false
 
     /// Crée l’encodeur à la première image, avec les vraies dimensions du tampon.
     private func appendVideoOnQueue(_ sampleBuffer: CMSampleBuffer) {
@@ -169,7 +172,12 @@ final class VideoRecorder {
                 sourceFormatHint: format
             )
             videoInput.expectsMediaDataInRealTime = true
-            videoInput.transform = pendingTransform
+            videoInput.transform = Self.displayTransform(
+                angleDegrees: pendingAngle,
+                width: CGFloat(dimensions.width),
+                height: CGFloat(dimensions.height),
+                mirror: pendingMirror
+            )
             let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings(pendingAudio))
             audioInput.expectsMediaDataInRealTime = true
             guard writer.canAdd(videoInput), writer.canAdd(audioInput) else { return false }
@@ -182,6 +190,19 @@ final class VideoRecorder {
         } catch {
             return false
         }
+    }
+
+    /// Oriente la vidéo comme la visée. La caméra avant est en plus retournée gauche-droite,
+    /// pour que le fichier ressemble au miroir affiché à l’écran. Le texte du prompteur n’y entre pas.
+    static func displayTransform(angleDegrees: CGFloat, width: CGFloat, height: CGFloat, mirror: Bool) -> CGAffineTransform {
+        let rotation = CGAffineTransform(rotationAngle: angleDegrees * .pi / 180)
+        guard mirror, width > 0, height > 0 else { return rotation }
+        let upright = CGRect(x: 0, y: 0, width: width, height: height).applying(rotation)
+        let centerX = upright.midX
+        let flip = CGAffineTransform(translationX: -centerX, y: 0)
+            .concatenating(CGAffineTransform(scaleX: -1, y: 1))
+            .concatenating(CGAffineTransform(translationX: centerX, y: 0))
+        return rotation.concatenating(flip)
     }
 
     /// Réglages vidéo. Aucune clé de débit pour le ProRes : son débit est fixé par le profil.
