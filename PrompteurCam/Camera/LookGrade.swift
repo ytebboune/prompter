@@ -97,7 +97,11 @@ final class LookRenderer {
         }
         let turned = image.transformed(by: transform)
         let box = turned.extent
-        return turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
+        let shifted = turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
+        // Core Image place le haut en bas. Sans ce retournement, la visée s’affiche tête en bas.
+        let height = shifted.extent.height
+        let flipped = shifted.transformed(by: CGAffineTransform(scaleX: 1, y: -1))
+        return flipped.transformed(by: CGAffineTransform(translationX: 0, y: height))
     }
 
     /// Cube 17³. Le rouge varie le plus vite, comme l’attend Core Image.
