@@ -32,7 +32,6 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var fps: Double
     @Published private(set) var colorSpace: ColorSpaceChoice
     @Published private(set) var look: LookChoice
-    @Published private(set) var lookImage: UIImage?
     @Published private(set) var importedLookTitle: String?
     @Published private(set) var codec: VideoCodecChoice
     @Published private(set) var quality: QualityLevel
@@ -93,6 +92,7 @@ final class CameraController: NSObject, ObservableObject {
     private var settings: CameraSettings
     private var device: AVCaptureDevice?
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    private weak var previewView: PreviewUIView?
     private var coordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservations: [NSKeyValueObservation] = []
     private var observers: [NSObjectProtocol] = []
@@ -115,7 +115,6 @@ final class CameraController: NSObject, ObservableObject {
     private var lookPending = false
     private let lookLock = NSLock()
     private var lastLiveNote = Date.distantPast
-    private var lastLookPublish = Date.distantPast
 
     /// Reprend les derniers réglages. La caméra ne s’ouvre qu’au moment voulu.
     override init() {
@@ -211,9 +210,10 @@ final class CameraController: NSObject, ObservableObject {
         isRunning = false
     }
 
-    /// Reçoit le calque de visée pour le tenir droit quand on tourne le téléphone.
-    func attachPreview(_ layer: AVCaptureVideoPreviewLayer) {
-        previewLayer = layer
+    /// Reçoit la visée pour la tenir droite, et pour y poser le rendu coloré sans redessiner l’écran.
+    func attachPreview(_ view: PreviewUIView) {
+        previewView = view
+        previewLayer = view.previewLayer
         guard let device else { return }
         installRotation(for: device)
     }
@@ -265,7 +265,7 @@ final class CameraController: NSObject, ObservableObject {
     /// Active ou coupe le rendu de la visée. Le fichier enregistré ne change pas.
     func selectLook(_ value: LookChoice) {
         look = value
-        if value == .off { lookImage = nil }
+        if value == .off { previewView?.showGraded(nil) }
         updateTools { $0.look = value }
         LookStore.save(value)
     }
@@ -295,7 +295,6 @@ final class CameraController: NSObject, ObservableObject {
         }
         importedLookTitle = table.title
         lookRenderer.install(table)
-        lookImage = nil
         selectLook(.teal)
         errorMessage = nil
         statusMessage = "Visée : \(table.title)."
@@ -306,7 +305,7 @@ final class CameraController: NSObject, ObservableObject {
         CubeStore.clear()
         importedLookTitle = nil
         lookRenderer.install(nil)
-        lookImage = nil
+        previewView?.showGraded(nil)
         statusMessage = "Rendu d’origine rétabli."
     }
 
@@ -1365,9 +1364,6 @@ private extension CameraController {
     /// Envoie une copie réduite et colorée à l’écran. L’image écrite dans le fichier reste celle du capteur.
     func scheduleLook(_ sampleBuffer: CMSampleBuffer, tools: ToolState) {
         guard tools.look == .teal else { return }
-        let now = Date()
-        guard now.timeIntervalSince(lastLookPublish) > 0.08 else { return }
-        lastLookPublish = now
         lookLock.lock()
         if lookPending {
             lookLock.unlock()
@@ -1389,9 +1385,13 @@ private extension CameraController {
             self?.lookPending = false
             self?.lookLock.unlock()
             guard let image else { return }
-            self?.publish { controller in
-                guard controller.look == .teal else { return }
-                controller.lookImage = image
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard self.look == .teal else {
+                    self.previewView?.showGraded(nil)
+                    return
+                }
+                self.previewView?.showGraded(image)
             }
         }
     }

@@ -67,7 +67,7 @@ final class LookRenderer {
         let upright = Self.upright(source, angleDegrees: angle, mirror: mirror)
         let extent = upright.extent.integral
         guard extent.width > 2, extent.height > 2, extent.width.isFinite, extent.height.isFinite else { return nil }
-        let scale = min(1, 960 / max(extent.width, extent.height))
+        let scale = min(1, 640 / max(extent.width, extent.height))
         let fitted = upright.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let frame = fitted.extent.integral
         guard frame.width > 2, frame.height > 2 else { return nil }

@@ -42,22 +42,10 @@ struct CameraScreen: View {
             Color.black.ignoresSafeArea()
             PreviewRepresentable(
                 session: camera.session,
-                onLayer: { camera.attachPreview($0) }
+                onView: { camera.attachPreview($0) }
             )
-            .opacity(camera.look == .teal && camera.lookImage != nil ? 0 : 1)
             .ignoresSafeArea()
             .allowsHitTesting(false)
-
-            if camera.look == .teal, let image = camera.lookImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
 
             focusLayer
 
