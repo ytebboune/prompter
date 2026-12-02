@@ -171,8 +171,13 @@ struct SettingsSheet: View {
                     picker("Couleur", camera.availableColors, id: \.self, label: \.label, selection: camera.colorSpace) {
                         camera.selectColor($0)
                     }
+                    picker("Rendu de la visée", LookChoice.allCases, id: \.self, label: \.label, selection: camera.look) {
+                        camera.selectLook($0)
+                    }
+                    Text("Teal teinte les ombres en bleu-vert et réchauffe les peaux, seulement à l’écran. Le fichier reste tel que le capteur l’a enregistré.")
+                        .font(.footnote)
                     if camera.colorSpace.isLogOrHDR {
-                        Text("L’image paraît plate. C’est le signal prévu pour l’étalonnage, pas un défaut.")
+                        Text("Le fichier Log paraît plat dans Photos. C’est le signal prévu pour l’étalonnage.")
                             .font(.footnote)
                     }
                     Toggle("Stabilisation", isOn: Binding(get: { camera.stabilization }, set: { camera.selectStabilization($0) }))

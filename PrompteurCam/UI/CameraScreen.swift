@@ -44,8 +44,20 @@ struct CameraScreen: View {
                 session: camera.session,
                 onLayer: { camera.attachPreview($0) }
             )
+            .opacity(camera.look == .teal && camera.lookImage != nil ? 0 : 1)
             .ignoresSafeArea()
             .allowsHitTesting(false)
+
+            if camera.look == .teal, let image = camera.lookImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             focusLayer
 
@@ -166,9 +178,31 @@ struct CameraScreen: View {
         }
     }
 
+    /// Définition, cadence et ouverture, sans morceau vide.
+    private var formatLine: String {
+        [camera.frameSize, CameraMath.fpsLabel(camera.fps), camera.apertureLabel]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
     /// Ligne du haut : durée, format réel, et état d’enregistrement.
     private var topBar: some View {
         HStack(alignment: .center, spacing: 8) {
+            Button {
+                camera.selectLook(camera.look == .teal ? .off : .teal)
+            } label: {
+                Text("TEAL")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(camera.look == .teal ? Color.white : Theme.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(camera.look == .teal ? Theme.rec : Color.white.opacity(0.35), lineWidth: 1.5)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(camera.look == .teal ? "Rendu teal activé" : "Rendu teal coupé")
             HStack(spacing: 6) {
                 Circle()
                     .fill(camera.isRecording ? Theme.rec : Color.white.opacity(0.35))
@@ -178,9 +212,9 @@ struct CameraScreen: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(camera.frameSize) · \(CameraMath.fpsLabel(camera.fps))")
+                Text(formatLine)
                     .font(.system(size: 12, weight: .semibold))
-                Text(camera.codec.label)
+                Text("\(camera.codec.label) · \(camera.colorSpace.label)")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.muted)
             }
@@ -197,8 +231,10 @@ struct CameraScreen: View {
             HStack(spacing: 8) {
                 HudChip(
                     title: "OBT",
-                    value: angleLabel(camera.shutterAngle),
-                    detail: CameraMath.shutterSpeedLabel(angle: camera.shutterAngle, fps: camera.fps),
+                    value: camera.exposureMode == .auto
+                        ? CameraMath.shutterSpeedLabel(angle: camera.shutterAngle, fps: camera.fps)
+                        : angleLabel(camera.shutterAngle),
+                    detail: camera.exposureMode == .auto ? "Auto" : "Manuel",
                     active: panel == .shutter
                 ) { toggle(.shutter) }
                 HudChip(
@@ -210,7 +246,7 @@ struct CameraScreen: View {
                 HudChip(
                     title: "BLANC",
                     value: "\(Int(camera.kelvin.rounded()))K",
-                    detail: camera.whiteBalanceMode.label,
+                    detail: camera.whiteBalanceMode == .auto ? "Auto · ton \(Int(camera.tint.rounded()))" : "Verrouillée",
                     active: panel == .whiteBalance
                 ) { toggle(.whiteBalance) }
                 HudChip(

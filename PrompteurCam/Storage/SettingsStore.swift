@@ -3,17 +3,17 @@ import Foundation
 /// Réglages de prise de vue mémorisés sur l’appareil. Pas de compte, pas de réseau.
 struct CameraSettings: Codable, Equatable {
     var lensID: String? = nil
-    var resolution: ResolutionBucket = .p1080
-    var fps: Double = 30
-    var colorSpace: ColorSpaceChoice = .sdr
-    var codec: VideoCodecChoice = .hevc
+    var resolution: ResolutionBucket = .p2160
+    var fps: Double = 24
+    var colorSpace: ColorSpaceChoice = .appleLog2
+    var codec: VideoCodecChoice = .proRes422
     var quality: QualityLevel = .high
     var audioFormat: AudioFormatChoice = .aac
-    var exposureMode: ExposureModeChoice = .manual
+    var exposureMode: ExposureModeChoice = .auto
     var shutterAngle: Double = 180
     var iso: Float = 100
     var exposureBias: Float = 0
-    var whiteBalanceMode: WhiteBalanceModeChoice = .locked
+    var whiteBalanceMode: WhiteBalanceModeChoice = .auto
     var kelvin: Float = 5600
     var tint: Float = 0
     var focusMode: FocusModeChoice = .continuous
@@ -58,11 +58,32 @@ struct PrompterSettings: Codable, Equatable {
 enum SettingsStore {
     private static let cameraKey = "prompteur.cam.camera.v1"
     private static let prompterKey = "prompteur.cam.prompter.v1"
+    private static let presetKey = "prompteur.cam.preset.v1"
     private static let maxScriptLength = 40_000
 
-    /// Charge les réglages image, ou les valeurs d’usine si rien n’est enregistré.
+    /// Charge les réglages image. La première ouverture de cette version aligne la prise sur le pré-réglage 4K Log.
     static func loadCamera() -> CameraSettings {
-        sanitize(load(CameraSettings.self, key: cameraKey) ?? CameraSettings())
+        var settings = sanitize(load(CameraSettings.self, key: cameraKey) ?? CameraSettings())
+        if UserDefaults.standard.integer(forKey: presetKey) < 1 {
+            settings = friendPreset(settings)
+            save(settings)
+            LookStore.save(.teal)
+            UserDefaults.standard.set(1, forKey: presetKey)
+        }
+        return settings
+    }
+
+    /// 4K 16:9, 24 i/s, ProRes 422, Apple Log 2, exposition et balance laissées en auto.
+    static func friendPreset(_ settings: CameraSettings) -> CameraSettings {
+        var copy = settings
+        copy.resolution = .p2160
+        copy.fps = 24
+        copy.colorSpace = .appleLog2
+        copy.codec = .proRes422
+        copy.exposureMode = .auto
+        copy.whiteBalanceMode = .auto
+        copy.didMeasureOnce = true
+        return copy
     }
 
     /// Charge le prompteur. Le premier lancement reçoit un texte d’exemple.
@@ -84,9 +105,9 @@ enum SettingsStore {
     /// Ramène chaque champ dans une plage sûre avant de l’utiliser ou de le stocker.
     static func sanitize(_ settings: CameraSettings) -> CameraSettings {
         var copy = settings
-        if !ResolutionBucket.allCases.contains(copy.resolution) { copy.resolution = .p1080 }
+        if !ResolutionBucket.allCases.contains(copy.resolution) { copy.resolution = .p2160 }
         if !CameraMath.standardFrameRates.contains(where: { abs($0 - copy.fps) < 0.05 }) {
-            copy.fps = 30
+            copy.fps = 24
         }
         copy.shutterAngle = CameraMath.clamp(copy.shutterAngle, min: 1, max: 360)
         copy.iso = CameraMath.clamp(copy.iso.isFinite ? copy.iso : 100, min: 20, max: 12_800)

@@ -10,6 +10,7 @@
 		A10000000000000000000101 /* PrompteurCamApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000100 /* PrompteurCamApp.swift */; };
 		A10000000000000000000103 /* CameraMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000102 /* CameraMath.swift */; };
 		A10000000000000000000105 /* FormatCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* FormatCatalog.swift */; };
+		A10000000000000000000127 /* LookGrade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000126 /* LookGrade.swift */; };
 		A10000000000000000000107 /* FrameAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000106 /* FrameAnalyzer.swift */; };
 		A10000000000000000000109 /* AudioProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000108 /* AudioProcessor.swift */; };
 		A1000000000000000000010B /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010A /* VideoRecorder.swift */; };
@@ -31,6 +32,7 @@
 		A10000000000000000000100 /* PrompteurCamApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompteurCamApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000102 /* CameraMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMath.swift; sourceTree = "<group>"; };
 		A10000000000000000000104 /* FormatCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatCatalog.swift; sourceTree = "<group>"; };
+		A10000000000000000000126 /* LookGrade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookGrade.swift; sourceTree = "<group>"; };
 		A10000000000000000000106 /* FrameAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAnalyzer.swift; sourceTree = "<group>"; };
 		A10000000000000000000108 /* AudioProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioProcessor.swift; sourceTree = "<group>"; };
 		A1000000000000000000010A /* VideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecorder.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 				A1000000000000000000010C /* CameraController.swift */,
 				A10000000000000000000102 /* CameraMath.swift */,
 				A10000000000000000000104 /* FormatCatalog.swift */,
+				A10000000000000000000126 /* LookGrade.swift */,
 				A10000000000000000000106 /* FrameAnalyzer.swift */,
 				A1000000000000000000010A /* VideoRecorder.swift */,
 			);
@@ -221,6 +224,7 @@
 				A10000000000000000000101 /* PrompteurCamApp.swift in Sources */,
 				A10000000000000000000103 /* CameraMath.swift in Sources */,
 				A10000000000000000000105 /* FormatCatalog.swift in Sources */,
+				A10000000000000000000127 /* LookGrade.swift in Sources */,
 				A10000000000000000000107 /* FrameAnalyzer.swift in Sources */,
 				A10000000000000000000109 /* AudioProcessor.swift in Sources */,
 				A1000000000000000000010B /* VideoRecorder.swift in Sources */,

@@ -95,6 +95,7 @@ enum ColorSpaceChoice: String, Codable, CaseIterable, Identifiable {
     case p3
     case hlg
     case appleLog
+    case appleLog2
 
     var id: String { rawValue }
 
@@ -104,22 +105,33 @@ enum ColorSpaceChoice: String, Codable, CaseIterable, Identifiable {
         case .p3: return "P3"
         case .hlg: return "HLG HDR"
         case .appleLog: return "Apple Log"
+        case .appleLog2: return "Apple Log 2"
         }
     }
 
-    /// Valeur AVFoundation correspondante.
+    /// Valeur AVFoundation correspondante. Log 2 vaut 4 depuis iOS 26 ; les SDK plus anciens n’ont pas le nom.
     var avSpace: AVCaptureColorSpace {
         switch self {
         case .sdr: return .sRGB
         case .p3: return .P3_D65
         case .hlg: return .HLG_BT2020
         case .appleLog: return .appleLog
+        case .appleLog2: return Self.appleLog2Space
         }
     }
 
-    /// HDR ou Log : l’aperçu paraît plus plat, c’est le signal prévu pour l’étalonnage.
+    /// HDR ou Log : le fichier est prévu pour l’étalonnage. La visée peut, elle, montrer un rendu.
     var isLogOrHDR: Bool {
-        self == .hlg || self == .appleLog
+        self == .hlg || self == .appleLog || self == .appleLog2
+    }
+
+    /// Apple Log 2, documenté par Apple comme la valeur brute 4.
+    private static let appleLog2Space = AVCaptureColorSpace(rawValue: 4)
+
+    /// Garde la couleur demandée, sinon le Log le plus proche que ce format propose vraiment.
+    static func preferred(_ requested: ColorSpaceChoice, among available: [ColorSpaceChoice]) -> ColorSpaceChoice {
+        let order: [ColorSpaceChoice] = [requested, .appleLog2, .appleLog, .hlg, .p3, .sdr]
+        return order.first { available.contains($0) } ?? available.first ?? .sdr
     }
 }
 
@@ -255,7 +267,11 @@ enum FormatCatalog {
         tenBit: Bool
     ) -> Int {
         var value = 0
-        if facts.colorSpaces.contains(color) { value += 10_000 }
+        if facts.colorSpaces.contains(color) {
+            value += 10_000
+        } else if color == ColorSpaceChoice.appleLog2.avSpace && facts.colorSpaces.contains(.appleLog) {
+            value += 7_000
+        }
         if facts.aspect > 1.7 && facts.aspect < 1.9 { value += 5_000 }
         if tenBit && isTenBit422(facts.format) { value += 2_000 }
         value -= abs(facts.shortSide - bucket.targetShortSide)

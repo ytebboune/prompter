@@ -31,6 +31,8 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var resolution: ResolutionBucket
     @Published private(set) var fps: Double
     @Published private(set) var colorSpace: ColorSpaceChoice
+    @Published private(set) var look: LookChoice
+    @Published private(set) var lookImage: UIImage?
     @Published private(set) var codec: VideoCodecChoice
     @Published private(set) var quality: QualityLevel
     @Published private(set) var audioFormat: AudioFormatChoice
@@ -62,6 +64,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var availableColors: [ColorSpaceChoice] = [.sdr]
     @Published private(set) var supportedCodecs: [VideoCodecChoice] = [.hevc, .h264]
     @Published private(set) var frameSize = ""
+    @Published private(set) var apertureLabel = ""
     @Published private(set) var canManualExposure = true
     @Published private(set) var canManualFocus = true
     @Published private(set) var megabytesPerMinute = 0
@@ -106,6 +109,12 @@ final class CameraController: NSObject, ObservableObject {
     private var tools = ToolState()
     private let measureLock = NSLock()
     private var measureToken = 0
+    private let lookQueue = DispatchQueue(label: "fr.perso.prompteurcam.look", qos: .userInitiated)
+    private let lookRenderer = LookRenderer()
+    private var lookPending = false
+    private let lookLock = NSLock()
+    private var lastLiveNote = Date.distantPast
+    private var lastLookPublish = Date.distantPast
 
     /// Reprend les derniers réglages. La caméra ne s’ouvre qu’au moment voulu.
     override init() {
@@ -114,6 +123,7 @@ final class CameraController: NSObject, ObservableObject {
         resolution = stored.resolution
         fps = stored.fps
         colorSpace = stored.colorSpace
+        look = LookStore.load()
         codec = stored.codec
         quality = stored.quality
         audioFormat = stored.audioFormat
@@ -143,6 +153,8 @@ final class CameraController: NSObject, ObservableObject {
         tools.histogram = stored.histogram
         tools.zebraIRE = stored.zebraIRE
         tools.gainDB = stored.audioGainDB
+        tools.look = look
+        tools.gradeLog = stored.colorSpace.isLogOrHDR
         session.sessionPreset = .inputPriority
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
         session.automaticallyConfiguresApplicationAudioSession = false
@@ -236,12 +248,21 @@ final class CameraController: NSObject, ObservableObject {
         commitCameraChange(reformat: true)
     }
 
-    /// Choisit SDR, P3, HLG ou Apple Log si l’objectif le propose.
+    /// Choisit SDR, P3, HLG, Apple Log ou Apple Log 2 si l’objectif le propose.
     func selectColor(_ value: ColorSpaceChoice) {
         guard !isRecording else { return }
         colorSpace = value
         settings.colorSpace = value
+        updateTools { $0.gradeLog = value.isLogOrHDR }
         commitCameraChange(reformat: true)
+    }
+
+    /// Active ou coupe le rendu teal de la visée. Le fichier enregistré ne change pas.
+    func selectLook(_ value: LookChoice) {
+        look = value
+        if value == .off { lookImage = nil }
+        updateTools { $0.look = value }
+        LookStore.save(value)
     }
 
     /// Choisit le codec. Le débit ne s’applique pas au ProRes.
@@ -691,6 +712,10 @@ private extension CameraController {
         var histogram = false
         var zebraIRE: Float = 95
         var gainDB: Float = 0
+        var look: LookChoice = .teal
+        var gradeLog = true
+        var previewAngle: CGFloat = 90
+        var mirror = true
     }
 
     enum ChangePart {
@@ -969,7 +994,7 @@ private extension CameraController {
     func applyFormat(_ snapshot: CameraSettings, probe: Bool) {
         guard let device else { return }
         let facts = FormatCatalog.facts(for: device)
-        let preferTenBit = snapshot.codec.isProRes || snapshot.colorSpace == .appleLog
+        let preferTenBit = snapshot.codec.isProRes || snapshot.colorSpace.isLogOrHDR
         guard let chosen = FormatCatalog.choose(
             from: facts,
             bucket: snapshot.resolution,
@@ -985,12 +1010,14 @@ private extension CameraController {
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
             let spaces = chosen.format.supportedColorSpaces
-            if spaces.contains(snapshot.colorSpace.avSpace) {
-                device.activeColorSpace = snapshot.colorSpace.avSpace
+            let available = ColorSpaceChoice.allCases.filter { spaces.contains($0.avSpace) }
+            let actual = ColorSpaceChoice.preferred(snapshot.colorSpace, among: available)
+            if spaces.contains(actual.avSpace) {
+                device.activeColorSpace = actual.avSpace
             } else if spaces.contains(.sRGB) {
                 device.activeColorSpace = .sRGB
             }
-            if snapshot.colorSpace.isLogOrHDR, spaces.contains(snapshot.colorSpace.avSpace) {
+            if actual.isLogOrHDR, spaces.contains(actual.avSpace) {
                 device.automaticallyAdjustsVideoHDREnabled = false
                 device.isVideoHDREnabled = true
             }
@@ -1141,12 +1168,24 @@ private extension CameraController {
             $0.frameSize = "\(facts.width)×\(facts.height)"
             $0.pixelWidth = facts.width
             $0.pixelHeight = facts.height
-            if !$0.availableColors.contains($0.colorSpace), let first = $0.availableColors.first {
-                $0.colorSpace = first
-                $0.settings.colorSpace = first
+            $0.apertureLabel = Self.apertureText(device.lensAperture)
+            if !$0.availableColors.contains($0.colorSpace) {
+                let fallback = ColorSpaceChoice.preferred($0.colorSpace, among: $0.availableColors)
+                $0.colorSpace = fallback
+                $0.settings.colorSpace = fallback
+                SettingsStore.save($0.settings)
             }
+            let log = $0.colorSpace.isLogOrHDR
+            $0.updateTools { $0.gradeLog = log }
             $0.refreshEstimate(width: facts.width, height: facts.height)
         }
+    }
+
+    /// Ouverture fixe de l’objectif, affichée comme sur un boîtier. Vide si le capteur ne la donne pas.
+    static func apertureText(_ value: Float) -> String {
+        guard value.isFinite, value > 0.5, value < 64 else { return "" }
+        let number = String(format: "%.1f", locale: Locale(identifier: "fr_FR"), value)
+        return "f/\(number)"
     }
 
     /// Interroge le système pour savoir quels codecs ce format peut vraiment écrire.
@@ -1263,6 +1302,11 @@ private extension CameraController {
             return
         }
         previewAngle = angle
+        let mirrored = isFront
+        updateTools {
+            $0.previewAngle = angle
+            $0.mirror = mirrored
+        }
         guard let connection = previewLayer?.connection else { return }
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
@@ -1273,10 +1317,74 @@ private extension CameraController {
         }
     }
 
+    /// Envoie une copie réduite et colorée à l’écran. L’image écrite dans le fichier reste celle du capteur.
+    func scheduleLook(_ sampleBuffer: CMSampleBuffer, tools: ToolState) {
+        guard tools.look == .teal else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastLookPublish) > 0.08 else { return }
+        lastLookPublish = now
+        lookLock.lock()
+        if lookPending {
+            lookLock.unlock()
+            return
+        }
+        lookPending = true
+        lookLock.unlock()
+        let angle = tools.previewAngle
+        let mirror = tools.mirror
+        let logEncoded = tools.gradeLog
+        lookQueue.async { [weak self] in
+            let image = self?.lookRenderer.image(
+                from: sampleBuffer,
+                angle: angle,
+                mirror: mirror,
+                logEncoded: logEncoded
+            )
+            self?.lookLock.lock()
+            self?.lookPending = false
+            self?.lookLock.unlock()
+            guard let image else { return }
+            self?.publish { controller in
+                guard controller.look == .teal else { return }
+                controller.lookImage = image
+            }
+        }
+    }
+
+    /// Affiche l’ISO, l’obturation et la balance réellement mesurés tant qu’ils sont en auto.
+    func noteLiveMeters() {
+        let now = Date()
+        guard now.timeIntervalSince(lastLiveNote) > 0.35 else { return }
+        guard let device else { return }
+        lastLiveNote = now
+        let liveISO = device.iso
+        let seconds = device.exposureDuration.seconds
+        let rate = fps
+        guard liveISO.isFinite, seconds.isFinite, seconds > 0, rate > 1 else { return }
+        let liveAngle = CameraMath.shutterAngle(seconds: seconds, fps: rate)
+        let gains = device.deviceWhiteBalanceGains
+        guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite,
+              gains.redGain > 0, gains.greenGain > 0, gains.blueGain > 0 else { return }
+        let temperature = device.temperatureAndTintValues(for: gains)
+        publish { controller in
+            guard !controller.isMeasuring else { return }
+            if controller.exposureMode == .auto {
+                controller.iso = CameraMath.clamp(liveISO, min: controller.isoMin, max: controller.isoMax)
+                controller.shutterAngle = CameraMath.clamp(liveAngle, min: 1, max: 360)
+            }
+            if controller.whiteBalanceMode == .auto {
+                controller.kelvin = CameraMath.clamp(temperature.temperature, min: 2500, max: 10_000)
+                controller.tint = CameraMath.clamp(temperature.tint, min: -50, max: 50)
+            }
+        }
+    }
+
     /// Traite une image : écriture si une prise est en cours, puis outils un cadre sur quatre.
     func handleVideo(_ sampleBuffer: CMSampleBuffer) {
         let state = readTools()
         if state.recording { recorder.appendVideo(sampleBuffer) }
+        scheduleLook(sampleBuffer, tools: state)
+        noteLiveMeters()
         frameSkip += 1
         guard frameSkip % 4 == 0 else { return }
         guard state.zebras || state.peaking || state.histogram else { return }
