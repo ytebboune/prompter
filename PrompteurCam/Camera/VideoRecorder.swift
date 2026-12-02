@@ -269,18 +269,202 @@ final class VideoRecorder {
         return values?.volumeAvailableCapacityForImportantUsage
     }
 
-    /// Vérifie que l’adresse est bien une prise créée par l’app, pas un chemin arbitraire.
+    /// Vérifie que l’adresse est une prise de l’app, dans Prises ou dans le dossier choisi.
     static func isManagedTake(_ url: URL) -> Bool {
-        guard let folder = try? prisesFolder() else { return false }
-        let folderPath = folder.standardizedFileURL.path
-        let filePath = url.standardizedFileURL.path
-        return filePath.hasPrefix(folderPath + "/") && url.pathExtension.lowercased() == "mov"
+        if let folder = try? prisesFolder(), containsTake(url, in: folder) { return true }
+        guard let scope = TakeDestination.open() else { return false }
+        defer { scope.close() }
+        return containsTake(url, in: scope.url)
+    }
+
+    /// Vrai seulement pour un .mov directement dans ce dossier, pas à côté ni au-dessus.
+    static func containsTake(_ url: URL, in folder: URL) -> Bool {
+        let name = url.lastPathComponent
+        guard isGeneratedName(name) else { return false }
+        let file = url.resolvingSymlinksInPath().standardizedFileURL
+        let root = folder.resolvingSymlinksInPath().standardizedFileURL
+        return file.deletingLastPathComponent().path == root.path
+    }
+
+    /// Le nom vient de la date. Un nom fourni par ailleurs est refusé.
+    static func isGeneratedName(_ name: String) -> Bool {
+        guard name.count < 40, !name.contains("/"), !name.contains("..") else { return false }
+        guard name.hasPrefix("prise-"), name.lowercased().hasSuffix(".mov") else { return false }
+        let stem = String(name.dropLast(4))
+        let parts = stem.split(separator: "-")
+        guard parts.count == 5 || parts.count == 6 else { return false }
+        guard parts[0] == "prise" else { return false }
+        guard parts[1].count == 4, parts[2].count == 2, parts[3].count == 2, parts[4].count == 6 else { return false }
+        guard parts[1...4].allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return false }
+        if parts.count == 6 {
+            guard (1...2).contains(parts[5].count), parts[5].allSatisfy(\.isNumber) else { return false }
+        }
+        return true
     }
 
     /// Raccourcit un message système trop long pour le bandeau.
-    private static func short(_ message: String) -> String {
+    static func short(_ message: String) -> String {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > 180 else { return trimmed }
         return String(trimmed.prefix(180)) + "…"
+    }
+}
+
+/// Résultat d’une copie : le fichier à relire, un message, et l’accès au disque s’il est dehors.
+struct PlacedTake: @unchecked Sendable {
+    var url: URL
+    var notice: String?
+    var access: ScopedFolder?
+}
+
+/// Garde ouvert l’accès au dossier choisi le temps de copier ou de relire.
+final class ScopedFolder: @unchecked Sendable {
+    let url: URL
+    private var open: Bool
+
+    init(url: URL) {
+        self.url = url
+        open = true
+    }
+
+    /// Rend l’accès. Un second appel ne fait rien.
+    func close() {
+        guard open else { return }
+        open = false
+        url.stopAccessingSecurityScopedResource()
+    }
+
+    deinit { close() }
+}
+
+/// Dossier des vidéos choisi dans Fichiers, y compris un disque branché à l’iPhone.
+enum TakeDestination {
+    private static let bookmarkKey = "prompteur.cam.takeFolder.v1"
+    private static let nameKey = "prompteur.cam.takeFolderName.v1"
+    static let localTitle = "iPhone, dossier Prises"
+    private static let maxBookmarkBytes = 64_000
+
+    /// Nom affiché. Ce n’est jamais utilisé comme chemin.
+    static var displayName: String {
+        guard hasChoice else { return localTitle }
+        return savedName() ?? "Dossier choisi"
+    }
+
+    /// Vrai quand un dossier extérieur a été mémorisé.
+    static var hasChoice: Bool {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return false }
+        return data.count > 0 && data.count <= maxBookmarkBytes
+    }
+
+    /// Mémorise le dossier renvoyé par le sélecteur du système.
+    static func remember(_ url: URL) throws {
+        guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileWriteNoPermission) }
+        defer { url.stopAccessingSecurityScopedResource() }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+        guard bookmark.count <= maxBookmarkBytes else { throw CocoaError(.fileWriteUnknown) }
+        UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
+        UserDefaults.standard.set(cleanName(FileManager.default.displayName(atPath: url.path)), forKey: nameKey)
+    }
+
+    /// Oublie le dossier extérieur. Les prises suivantes restent sur l’iPhone.
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: nameKey)
+    }
+
+    /// Rouvre le dossier choisi. Nil si le disque est absent ou si le signet est illisible.
+    static func open() -> ScopedFolder? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey), data.count <= maxBookmarkBytes else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
+            return nil
+        }
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            url.stopAccessingSecurityScopedResource()
+            return nil
+        }
+        if stale, let refreshed = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil),
+           refreshed.count <= maxBookmarkBytes {
+            UserDefaults.standard.set(refreshed, forKey: bookmarkKey)
+        }
+        return ScopedFolder(url: url)
+    }
+
+    /// Copie une prise locale vers le dossier choisi. En cas d’échec, l’original reste sur l’iPhone.
+    static func place(local: URL) -> PlacedTake {
+        guard let appFolder = try? VideoRecorder.prisesFolder(), VideoRecorder.containsTake(local, in: appFolder) else {
+            return PlacedTake(url: local, notice: nil, access: nil)
+        }
+        guard hasChoice else { return PlacedTake(url: local, notice: nil, access: nil) }
+        guard let scope = open() else {
+            return PlacedTake(
+                url: local,
+                notice: "Le disque n’est pas accessible. La prise reste dans l’iPhone, dossier Prises.",
+                access: nil
+            )
+        }
+        let target = uniqueFile(named: local.lastPathComponent, in: scope.url)
+        guard VideoRecorder.containsTake(target, in: scope.url),
+              !FileManager.default.fileExists(atPath: target.path) else {
+            scope.close()
+            return PlacedTake(url: local, notice: "La copie a été refusée. La prise reste dans l’iPhone.", access: nil)
+        }
+        if let free = VideoRecorder.freeBytes(at: scope.url),
+           let size = try? local.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           Int64(size) + 20_000_000 > free {
+            scope.close()
+            return PlacedTake(url: local, notice: "Le disque n’a plus assez de place. La prise reste dans l’iPhone.", access: nil)
+        }
+        do {
+            try FileManager.default.copyItem(at: local, to: target)
+            let copied = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard copied > 0 else { throw CocoaError(.fileWriteUnknown) }
+            try? FileManager.default.removeItem(at: local)
+            return PlacedTake(url: target, notice: "Prise copiée dans \(displayName).", access: scope)
+        } catch {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try? FileManager.default.removeItem(at: target)
+            }
+            scope.close()
+            return PlacedTake(url: local, notice: "La copie vers le disque a échoué. La prise reste dans l’iPhone.", access: nil)
+        }
+    }
+
+    /// Nom visible, une seule ligne, sans servir de chemin.
+    private static func savedName() -> String? {
+        guard let raw = UserDefaults.standard.string(forKey: nameKey) else { return nil }
+        let name = cleanName(raw)
+        return name.isEmpty ? nil : name
+    }
+
+    /// Enlève les sauts de ligne et borne le libellé.
+    private static func cleanName(_ raw: String) -> String {
+        let flat = raw
+            .replacingOccurrences(of: "\u{0000}", with: "")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(flat.prefix(80))
+    }
+
+    /// Évite d’écraser une prise déjà présente dans le dossier choisi.
+    private static func uniqueFile(named name: String, in folder: URL) -> URL {
+        guard VideoRecorder.isGeneratedName(name) else {
+            return folder.appendingPathComponent(VideoRecorder.fileName())
+        }
+        var candidate = folder.appendingPathComponent(name)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: candidate.path), suffix < 100 {
+            let stem = String(name.dropLast(4))
+            candidate = folder.appendingPathComponent("\(stem)-\(suffix).mov")
+            suffix += 1
+        }
+        return candidate
     }
 }

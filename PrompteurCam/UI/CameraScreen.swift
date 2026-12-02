@@ -110,6 +110,7 @@ struct CameraScreen: View {
             case .review(let url):
                 ReviewSheet(
                     url: url,
+                    note: camera.reviewNote,
                     save: camera.saveToPhotos,
                     delete: camera.deleteReview,
                     close: camera.closeReview

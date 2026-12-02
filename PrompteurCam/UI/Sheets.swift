@@ -1,6 +1,7 @@
 import AVKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Édition du texte, avec un titre et la liste des textes déjà gardés.
 struct ScriptSheet: View {
@@ -147,6 +148,7 @@ struct ScriptSheet: View {
 struct SettingsSheet: View {
     @ObservedObject var camera: CameraController
     @ObservedObject var prompter: TeleprompterModel
+    @State private var showFolderPicker = false
 
     var body: some View {
         NavigationStack {
@@ -198,6 +200,17 @@ struct SettingsSheet: View {
                         .font(.footnote)
                 }
                 .disabled(camera.isRecording)
+                Section("Dossier des prises") {
+                    Text(camera.takeFolderName)
+                    Button("Choisir un dossier ou un disque") { showFolderPicker = true }
+                        .disabled(camera.isRecording)
+                    if camera.hasCustomTakeFolder {
+                        Button("Revenir au dossier de l’iPhone", role: .destructive, action: camera.clearTakeFolder)
+                            .disabled(camera.isRecording)
+                    }
+                    Text("Branche le disque à l’iPhone, puis choisis un dossier. La vidéo est filmée sur l’iPhone, puis copiée. S’il est absent, elle reste dans Prises.")
+                        .font(.footnote)
+                }
                 Section("Prompteur") {
                     VStack(alignment: .leading) {
                         Text("Vitesse")
@@ -240,6 +253,15 @@ struct SettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
+        .fileImporter(
+            isPresented: $showFolderPicker,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                camera.chooseTakeFolder(url)
+            }
+        }
     }
 
     /// Liste à choix unique branchée sur une méthode du contrôleur, pas sur une valeur libre.
@@ -278,6 +300,7 @@ struct SettingsSheet: View {
 /// Relecture locale de la prise, puis Photos ou partage. Le fichier ne quitte pas l’appareil tout seul.
 struct ReviewSheet: View {
     let url: URL
+    let note: String?
     let save: () -> Void
     let delete: () -> Void
     let close: () -> Void
@@ -293,6 +316,11 @@ struct ReviewSheet: View {
                 Text("Le prompteur n’est pas dans cette vidéo.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if let note, !note.isEmpty {
+                    Text(note)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                }
                 Button("Enregistrer dans Photos", action: save)
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.amber)

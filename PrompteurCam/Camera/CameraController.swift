@@ -74,6 +74,9 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var peakingImage: CGImage?
     @Published private(set) var timecode = "00:00:00:00"
     @Published private(set) var reviewURL: URL?
+    @Published private(set) var reviewNote: String?
+    @Published private(set) var takeFolderName = TakeDestination.localTitle
+    @Published private(set) var hasCustomTakeFolder = false
 
     private let sessionQueue = DispatchQueue(label: "prompteur.session")
     private let videoQueue = DispatchQueue(label: "prompteur.video")
@@ -96,6 +99,7 @@ final class CameraController: NSObject, ObservableObject {
     private var lastMeter = Date.distantPast
     private var recordingStartedAt: Date?
     private var recordingTimer: Timer?
+    private var reviewAccess: ScopedFolder?
     private let toolLock = NSLock()
     private var tools = ToolState()
     private let measureLock = NSLock()
@@ -130,6 +134,8 @@ final class CameraController: NSObject, ObservableObject {
         audioGainDB = stored.audioGainDB
         didSeeTip = stored.didSeeTip
         super.init()
+        takeFolderName = TakeDestination.displayName
+        hasCustomTakeFolder = TakeDestination.hasChoice
         tools.zebras = stored.zebras
         tools.peaking = stored.peaking
         tools.histogram = stored.histogram
@@ -526,7 +532,22 @@ final class CameraController: NSObject, ObservableObject {
                 errorMessage = "La prise n’a pas pu être vérifiée."
                 return
             }
-            reviewURL = url
+            if TakeDestination.hasChoice {
+                statusMessage = "Copie vers le dossier choisi…"
+            }
+            let placed = await Task.detached(priority: .userInitiated) {
+                TakeDestination.place(local: url)
+            }.value
+            guard VideoRecorder.isManagedTake(placed.url) else {
+                placed.access?.close()
+                errorMessage = "La prise n’a pas pu être vérifiée."
+                return
+            }
+            releaseReviewAccess()
+            reviewAccess = placed.access
+            reviewNote = placed.notice
+            reviewURL = placed.url
+            if let notice = placed.notice { statusMessage = notice }
         case .failure(let error):
             if case .notStarted = error, recordedCodec.isProRes {
                 errorMessage = "ProRes n’est pas disponible avec cet objectif ou cette cadence. Passe en HEVC, ou choisis 1080p."
@@ -560,19 +581,58 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
-    /// Ferme la relecture sans effacer le fichier. Il reste dans Fichiers, dossier Prises.
-    func closeReview() {
-        reviewURL = nil
+    /// Mémorise le dossier renvoyé par Fichiers. Le chemin n’est pas recopié à la main.
+    func chooseTakeFolder(_ url: URL) {
+        guard !isRecording else { return }
+        do {
+            try TakeDestination.remember(url)
+            takeFolderName = TakeDestination.displayName
+            hasCustomTakeFolder = TakeDestination.hasChoice
+            errorMessage = nil
+            statusMessage = "Les prochaines prises iront dans \(takeFolderName)."
+        } catch {
+            errorMessage = "Ce dossier ne peut pas recevoir les vidéos."
+        }
     }
 
-    /// Supprime la prise seulement si elle est dans le dossier de l’app.
+    /// Les prises suivantes restent dans l’iPhone.
+    func clearTakeFolder() {
+        guard !isRecording else { return }
+        TakeDestination.clear()
+        takeFolderName = TakeDestination.localTitle
+        hasCustomTakeFolder = false
+        statusMessage = "Les prises restent dans l’iPhone, dossier Prises."
+    }
+
+    /// Ferme la relecture sans effacer le fichier.
+    func closeReview() {
+        reviewURL = nil
+        reviewNote = nil
+        releaseReviewAccess()
+    }
+
+    /// Supprime la prise seulement si elle est dans un dossier autorisé.
     func deleteReview() {
         guard let url = reviewURL, VideoRecorder.isManagedTake(url) else {
             reviewURL = nil
+            reviewNote = nil
+            releaseReviewAccess()
             return
         }
-        try? FileManager.default.removeItem(at: url)
-        reviewURL = nil
+        do {
+            try FileManager.default.removeItem(at: url)
+            reviewURL = nil
+            reviewNote = nil
+            releaseReviewAccess()
+        } catch {
+            errorMessage = "La prise n’a pas pu être effacée."
+        }
+    }
+
+    /// Ferme l’accès au disque externe une fois la relecture terminée.
+    private func releaseReviewAccess() {
+        reviewAccess?.close()
+        reviewAccess = nil
     }
 
     /// Ouvre Réglages de l’iPhone sur cette app.
