@@ -20,10 +20,16 @@ struct PreviewRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: PreviewUIView, context: Context) {}
 }
 
-/// Vue dont le calque est la visée caméra. Elle ne reçoit pas les touchers.
-final class PreviewUIView: UIView {
+/// Visée caméra. Son calque reste toujours visible : le masquer cacherait aussi ce qui est dessiné dessus.
+final class CameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+
+/// Contient la visée directe et, au-dessus, le rendu coloré. Les deux sont des vues sœurs.
+final class PreviewUIView: UIView {
+    let cameraView = CameraPreviewView()
+    var previewLayer: AVCaptureVideoPreviewLayer { cameraView.previewLayer }
     private let gradedView = UIImageView()
 
     override init(frame: CGRect) {
@@ -31,10 +37,12 @@ final class PreviewUIView: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = true
         accessibilityLabel = "Visée caméra"
+        cameraView.isUserInteractionEnabled = false
         gradedView.contentMode = .scaleAspectFill
         gradedView.clipsToBounds = true
         gradedView.isHidden = true
         gradedView.isUserInteractionEnabled = false
+        addSubview(cameraView)
         addSubview(gradedView)
     }
 
@@ -42,13 +50,13 @@ final class PreviewUIView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        cameraView.frame = bounds
         gradedView.frame = bounds
     }
 
-    /// Affiche le rendu coloré, ou la visée directe si l’image est absente.
+    /// Pose le rendu coloré au-dessus de la visée. Sans image, la caméra directe réapparaît.
     func showGraded(_ image: UIImage?) {
         gradedView.image = image
         gradedView.isHidden = image == nil
-        previewLayer.isHidden = image != nil
     }
 }
