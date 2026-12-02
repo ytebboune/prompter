@@ -73,11 +73,13 @@ struct CameraScreen: View {
                         HistogramView(bins: camera.histogram)
                     }
                 }
-                if let panel {
-                    ControlPanel(camera: camera, panel: panel) { self.panel = nil }
+                if !camera.isRecording {
+                    if let panel {
+                        ControlPanel(camera: camera, panel: panel) { self.panel = nil }
+                    }
+                    chips
                 }
-                chips
-                scriptControls
+                scriptTransport
                 AudioMeter(
                     left: camera.audioLeft,
                     right: camera.audioRight,
@@ -107,6 +109,9 @@ struct CameraScreen: View {
         .onDisappear(perform: disappear)
         .onChange(of: scenePhase) { _, phase in
             handlePhase(phase)
+        }
+        .onChange(of: camera.isRecording) { _, recording in
+            if recording { panel = nil }
         }
         .sheet(item: $sheet, onDismiss: dismissSheet) { item in
             switch item {
@@ -234,47 +239,69 @@ struct CameraScreen: View {
         }
     }
 
-    /// Phrase précédente ou suivante, et vitesse, sans ouvrir les réglages.
-    private var scriptControls: some View {
-        HStack(spacing: 8) {
-            phraseButton("Phrase précédente", system: "backward.fill") { prompter.jumpSentences(-1) }
-            VStack(spacing: 2) {
+    /// Lecture du texte, au milieu du bas : reculer, pause, avancer, et la vitesse.
+    private var scriptTransport: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Text("Vitesse")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
                 Slider(
                     value: Binding(get: { prompter.speed }, set: { prompter.setSpeed($0) }),
                     in: 16...240
                 )
                 .tint(Theme.amber)
-                Text("Vitesse \(Int(prompter.speed.rounded()))")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text("\(Int(prompter.speed.rounded()))")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .monospacedDigit()
+                    .frame(width: 36)
             }
-            phraseButton("Phrase suivante", system: "forward.fill") { prompter.jumpSentences(1) }
+            HStack(spacing: 26) {
+                transportButton("Phrase précédente", system: "backward.fill", size: 62) {
+                    prompter.jumpSentences(-1)
+                }
+                transportButton(
+                    prompter.isPlaying ? "Pause" : "Lecture",
+                    system: prompter.isPlaying ? "pause.fill" : "play.fill",
+                    size: 80
+                ) {
+                    prompter.toggle()
+                }
+                transportButton("Phrase suivante", system: "forward.fill", size: 62) {
+                    prompter.jumpSentences(1)
+                }
+            }
         }
-        .padding(8)
-        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 28))
     }
 
-    /// Petit bouton de phrase. Le fond confirme le toucher.
-    private func phraseButton(_ label: String, system: String, action: @escaping () -> Void) -> some View {
+    /// Bouton rond de lecture. Un appui le rétrécit, pour confirmer le toucher.
+    private func transportButton(
+        _ label: String,
+        system: String,
+        size: CGFloat,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: size * 0.36, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 52, height: 44)
-                .contentShape(Rectangle())
+                .frame(width: size, height: size)
+                .background(Color.white.opacity(0.18), in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.4), lineWidth: 1.5))
+                .contentShape(Circle())
         }
-        .buttonStyle(DockPressStyle())
+        .buttonStyle(TransportPressStyle())
         .accessibilityLabel(label)
     }
 
-    /// Lecture du texte, enregistrement, accès aux textes et aux réglages.
+    /// Enregistrement, textes et réglages. La lecture du prompteur est au-dessus.
     private var dock: some View {
         HStack(spacing: 8) {
             dockButton("Textes", system: "list.bullet") { sheet = .script }
-            dockButton(prompter.isPlaying ? "Pause" : "Lecture", system: prompter.isPlaying ? "pause.fill" : "play.fill") {
-                prompter.toggle()
-            }
             recordButton
             dockButton("Début", system: "backward.end.fill") { prompter.restart() }
             dockButton("Réglages", system: "slider.horizontal.3") { sheet = .settings }
@@ -464,6 +491,15 @@ struct CameraScreen: View {
         }
     }
 
+}
+
+/// Réduit le bouton rond tant que le doigt est dessus.
+private struct TransportPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
 }
 
 /// Assombrit le bouton tant que le doigt est dessus, pour confirmer le toucher.
