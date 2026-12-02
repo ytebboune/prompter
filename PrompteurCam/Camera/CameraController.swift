@@ -346,6 +346,16 @@ final class CameraController: NSObject, ObservableObject {
         commitCameraChange(reformat: false, part: .focus)
     }
 
+    /// Convertit un toucher de l’écran vers le capteur, puis fait le point.
+    func focus(atViewPoint point: CGPoint) {
+        guard let layer = previewLayer, layer.bounds.width > 1, layer.bounds.height > 1 else { return }
+        let local = CGPoint(
+            x: CameraMath.clamp(point.x, min: 0, max: layer.bounds.width),
+            y: CameraMath.clamp(point.y, min: 0, max: layer.bounds.height)
+        )
+        focus(at: layer.captureDevicePointConverted(fromLayerPoint: local))
+    }
+
     /// Fait le point à l’endroit touché sur la visée. Le point est déjà dans le repère du capteur.
     func focus(at devicePoint: CGPoint) {
         guard isRunning else { return }

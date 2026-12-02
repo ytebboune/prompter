@@ -7,6 +7,9 @@ import UIKit
 /// Il n’a aucun lien avec l’enregistreur : le fichier vidéo ne peut pas contenir ces mots.
 final class TeleprompterModel: ObservableObject {
     @Published private(set) var script: String
+    @Published private(set) var title: String
+    @Published private(set) var activeID: UUID?
+    @Published private(set) var library: [SavedScript]
     @Published private(set) var speed: Double
     @Published private(set) var fontSize: Double
     @Published private(set) var mirrored: Bool
@@ -24,6 +27,11 @@ final class TeleprompterModel: ObservableObject {
         let stored = SettingsStore.loadPrompter()
         settings = stored
         script = stored.script
+        let memory = Self.openingLibrary(for: stored.script)
+        library = memory
+        let current = memory.first { $0.body == stored.script } ?? memory.first
+        activeID = current?.id
+        title = current?.title ?? ScriptLibrary.suggestedTitle(from: stored.script)
         speed = stored.speed
         fontSize = stored.fontSize
         mirrored = stored.mirrored
@@ -65,13 +73,63 @@ final class TeleprompterModel: ObservableObject {
         isPlaying = false
     }
 
-    /// Remplace le texte et le mémorise. La longueur est bornée.
-    func updateScript(_ value: String) {
-        script = String(value.prefix(40_000))
+    /// Affiche un texte déjà enregistré et le place en tête de la mémoire.
+    func use(_ item: SavedScript) {
+        remember(title: item.title, body: item.body, id: item.id)
+    }
+
+    /// Enregistre le titre et le texte, puis les affiche. Une entrée existante est mise à jour.
+    func remember(title rawTitle: String, body rawBody: String, id: UUID?) {
+        let body = String(rawBody.replacingOccurrences(of: "\u{0000}", with: "").prefix(40_000))
+        var title = ScriptLibrary.cleanTitle(rawTitle)
+        if title.isEmpty { title = ScriptLibrary.suggestedTitle(from: body) }
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let entryID = id ?? UUID()
+        var items = library
+        let now = Date()
+        if let index = items.firstIndex(where: { $0.id == entryID }) {
+            items[index].title = title
+            items[index].body = body
+            items[index].updatedAt = now
+        } else {
+            items.insert(SavedScript(id: entryID, title: title, body: body, updatedAt: now), at: 0)
+        }
+        items = ScriptLibrary.sanitize(items, keeping: entryID)
+        ScriptLibrary.save(items, keeping: entryID)
+        library = ScriptLibrary.load()
+        activeID = entryID
+        self.title = library.first { $0.id == entryID }?.title ?? title
+        script = body
         settings.script = script
         offset = 0
         isPlaying = false
         SettingsStore.save(settings)
+    }
+
+    /// Retire des textes de la mémoire. Celui qui est à l’écran reste affiché.
+    func deleteScripts(at offsets: IndexSet) {
+        let ids = Set(offsets.map { library[$0].id })
+        var items = library
+        items.removeAll { ids.contains($0.id) }
+        if let activeID, ids.contains(activeID) { self.activeID = nil }
+        ScriptLibrary.save(items, keeping: activeID)
+        library = ScriptLibrary.load()
+    }
+
+    /// Au premier lancement, le texte déjà présent devient la première entrée de la mémoire.
+    private static func openingLibrary(for script: String) -> [SavedScript] {
+        let stored = ScriptLibrary.load()
+        if !stored.isEmpty { return stored }
+        let body = script.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return [] }
+        let item = SavedScript(
+            id: UUID(),
+            title: ScriptLibrary.suggestedTitle(from: script),
+            body: String(script.prefix(40_000)),
+            updatedAt: Date()
+        )
+        ScriptLibrary.save([item], keeping: item.id)
+        return ScriptLibrary.load()
     }
 
     /// Change la vitesse en pixels par seconde.

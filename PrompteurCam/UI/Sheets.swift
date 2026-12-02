@@ -2,32 +2,144 @@ import AVKit
 import SwiftUI
 import UIKit
 
-/// Édition du texte. Il est gardé sur le téléphone, et jamais envoyé.
+/// Édition du texte, avec un titre et la liste des textes déjà gardés.
 struct ScriptSheet: View {
     @ObservedObject var prompter: TeleprompterModel
     @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
     @State private var draft = ""
+    @State private var editingID: UUID?
 
     var body: some View {
         NavigationStack {
-            TextEditor(text: $draft)
-                .font(.system(size: 20, weight: .semibold))
-                .padding(8)
-                .scrollContentBackground(.hidden)
-                .background(Color.black)
-                .navigationTitle("Texte")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("OK") {
-                            prompter.updateScript(draft)
-                            dismiss()
-                        }
-                    }
+            List {
+                Section("Ce texte") {
+                    TextField("Titre", text: titleBinding)
+                        .font(.headline)
+                    TextEditor(text: draftBinding)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(minHeight: 180)
+                        .scrollContentBackground(.hidden)
                 }
+                Section {
+                    if prompter.library.isEmpty {
+                        Text("Aucun texte enregistré.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(prompter.library) { item in
+                        Button {
+                            select(item)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(item.title)
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    if item.id == editingID {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Theme.amber)
+                                    }
+                                }
+                                Text(excerpt(item.body))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Text(item.updatedAt, style: .date)
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onDelete(perform: remove)
+                } header: {
+                    Text("Mémoire")
+                } footer: {
+                    Text("Touche un titre pour l’afficher. Glisse-le vers la gauche pour l’effacer. Rien ne quitte le téléphone.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.black)
+            .navigationTitle("Textes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Enregistrer", action: save)
+                        .fontWeight(.semibold)
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Nouveau texte", action: newDraft)
+                }
+            }
         }
         .preferredColorScheme(.dark)
-        .onAppear { draft = prompter.script }
+        .onAppear(perform: loadCurrent)
+    }
+
+    /// Le titre saisi est borné tout de suite, pour ne pas dépasser ce qui sera stocké.
+    private var titleBinding: Binding<String> {
+        Binding(
+            get: { title },
+            set: { title = ScriptLibrary.clipTitleInput($0) }
+        )
+    }
+
+    /// Le corps est borné pendant la frappe, pour rester dans la limite du prompteur.
+    private var draftBinding: Binding<String> {
+        Binding(
+            get: { draft },
+            set: { draft = String($0.replacingOccurrences(of: "\u{0000}", with: "").prefix(40_000)) }
+        )
+    }
+
+    /// Reprend le texte affiché à l’écran dans le formulaire.
+    private func loadCurrent() {
+        title = prompter.title
+        draft = prompter.script
+        editingID = prompter.activeID
+    }
+
+    /// Charge un ancien texte dans le formulaire et sur le prompteur.
+    private func select(_ item: SavedScript) {
+        title = item.title
+        draft = item.body
+        editingID = item.id
+        prompter.use(item)
+    }
+
+    /// Vide le formulaire. Le texte à l’écran ne change qu’au prochain enregistrement.
+    private func newDraft() {
+        title = ""
+        draft = ""
+        editingID = nil
+    }
+
+    /// Range le texte sous son titre, l’affiche, puis ferme la feuille.
+    private func save() {
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        prompter.remember(title: title, body: draft, id: editingID)
+        dismiss()
+    }
+
+    /// Retire les lignes demandées. Si c’était le texte en cours d’édition, le prochain enregistrement en crée un nouveau.
+    private func remove(_ offsets: IndexSet) {
+        let removed = Set(offsets.map { prompter.library[$0].id })
+        prompter.deleteScripts(at: offsets)
+        if let editingID, removed.contains(editingID) { self.editingID = nil }
+    }
+
+    /// Première ligne, raccourcie, pour reconnaître un texte dans la liste.
+    private func excerpt(_ body: String) -> String {
+        let line = body
+            .split(whereSeparator: \.isNewline)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let line else { return "Texte vide" }
+        return line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 }
 

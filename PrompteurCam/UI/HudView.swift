@@ -27,10 +27,20 @@ struct HudChip: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
             .background(active ? Theme.amber.opacity(0.28) : Theme.chip, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipPressStyle())
+    }
+}
+
+/// Assombrit la pastille pendant le toucher, pour que l’appui se voie.
+private struct ChipPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 

@@ -16,7 +16,7 @@ struct TeleprompterOverlay: View {
         GeometryReader { geo in
             let guide = geo.size.height * 0.1
             ZStack(alignment: .top) {
-                Text(model.script.isEmpty ? "Ouvre Texte pour coller ton script." : model.script)
+                Text(model.script.isEmpty ? "Ouvre Textes pour coller ton script." : model.script)
                     .font(.system(size: model.fontSize, weight: .bold))
                     .lineSpacing(model.fontSize * 0.22)
                     .multilineTextAlignment(.center)

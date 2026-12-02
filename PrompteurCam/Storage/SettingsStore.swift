@@ -124,3 +124,87 @@ enum SettingsStore {
         UserDefaults.standard.set(data, forKey: key)
     }
 }
+
+/// Un texte nommé, gardé sur le téléphone pour le retrouver plus tard.
+struct SavedScript: Codable, Identifiable, Equatable {
+    var id: UUID
+    var title: String
+    var body: String
+    var updatedAt: Date
+}
+
+/// Liste des textes du prompteur. Le JSON illisible est ignoré, jamais évalué.
+enum ScriptLibrary {
+    private static let key = "prompteur.cam.library.v1"
+    static let maxCount = 40
+    static let maxTitleLength = 80
+    private static let maxBodyLength = 40_000
+
+    /// Charge la mémoire, ou une liste vide si rien n’est encore enregistré.
+    static func load() -> [SavedScript] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let stored = try? JSONDecoder().decode([SavedScript].self, from: data) else {
+            return []
+        }
+        return sanitize(stored)
+    }
+
+    /// Enregistre la liste après l’avoir ramenée dans des limites sûres.
+    static func save(_ scripts: [SavedScript], keeping id: UUID? = nil) {
+        let clean = sanitize(scripts, keeping: id)
+        guard let data = try? JSONEncoder().encode(clean) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    /// Titre court tiré de la première ligne, pour ne pas laisser une entrée sans nom.
+    static func suggestedTitle(from body: String) -> String {
+        let line = body
+            .split(whereSeparator: \.isNewline)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let title = cleanTitle(line ?? "")
+        return title.isEmpty ? "Sans titre" : title
+    }
+
+    /// Limite la saisie sans manger l’espace en fin de titre, encore en train d’être tapé.
+    static func clipTitleInput(_ raw: String) -> String {
+        let flat = raw
+            .replacingOccurrences(of: "\u{0000}", with: "")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+        return String(flat.prefix(maxTitleLength))
+    }
+
+    /// Une seule ligne, sans caractère nul, bornée pour l’affichage et le stockage.
+    static func cleanTitle(_ raw: String) -> String {
+        let flat = raw
+            .replacingOccurrences(of: "\u{0000}", with: "")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(flat.prefix(maxTitleLength))
+    }
+
+    /// Écarte les doublons, les textes vides, et ce qui dépasse la taille autorisée.
+    static func sanitize(_ scripts: [SavedScript], keeping id: UUID? = nil) -> [SavedScript] {
+        var seen = Set<UUID>()
+        var clean: [SavedScript] = []
+        for item in scripts.sorted(by: { $0.updatedAt > $1.updatedAt }) {
+            guard seen.insert(item.id).inserted else { continue }
+            var copy = item
+            copy.body = String(copy.body.replacingOccurrences(of: "\u{0000}", with: "").prefix(maxBodyLength))
+            copy.title = cleanTitle(copy.title)
+            if copy.title.isEmpty { copy.title = suggestedTitle(from: copy.body) }
+            if copy.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            clean.append(copy)
+        }
+        guard clean.count > maxCount else { return clean }
+        guard let id, let kept = clean.first(where: { $0.id == id }) else {
+            return Array(clean.prefix(maxCount))
+        }
+        var limited = clean.filter { $0.id != id }
+        limited = Array(limited.prefix(maxCount - 1))
+        limited.insert(kept, at: 0)
+        return limited.sorted { $0.updatedAt > $1.updatedAt }
+    }
+}

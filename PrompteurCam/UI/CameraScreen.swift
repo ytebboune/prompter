@@ -8,11 +8,10 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var panel: Panel?
-    @State private var showSettings = false
-    @State private var showScript = false
+    @State private var sheet: ToolSheet?
     @State private var countdown: Int?
     @State private var countdownTask: Task<Void, Never>?
-    @State private var pinchBase: Float = 1
+    @State private var pinchBase: Float?
 
     /// Panneau ouvert depuis une pastille.
     enum Panel {
@@ -23,19 +22,32 @@ struct CameraScreen: View {
         case focus
     }
 
+    /// Une seule feuille à la fois. Plusieurs feuilles sur le même écran n’en ouvrent parfois aucune.
+    private enum ToolSheet: Identifiable {
+        case script
+        case settings
+        case review(URL)
+
+        var id: String {
+            switch self {
+            case .script: return "script"
+            case .settings: return "settings"
+            case .review(let url): return "review:\(url.path)"
+            }
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             PreviewRepresentable(
                 session: camera.session,
-                onLayer: { camera.attachPreview($0) },
-                onTap: { camera.focus(at: $0) },
-                onPinch: { state, scale in
-                    if state == .began { pinchBase = camera.zoom }
-                    camera.selectZoom(pinchBase * Float(scale))
-                }
+                onLayer: { camera.attachPreview($0) }
             )
             .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            focusLayer
 
             if camera.grid { GridOverlay().ignoresSafeArea() }
             if camera.zebras, let image = camera.zebraImage {
@@ -49,9 +61,11 @@ struct CameraScreen: View {
 
             VStack(spacing: 10) {
                 topBar
+                if camera.isRunning, !camera.didSeeTip { tip }
                 if let message = camera.errorMessage { banner(message, warning: true) }
                 if let message = camera.statusMessage { banner(message, warning: false) }
                 Spacer()
+                    .allowsHitTesting(false)
                 if camera.histogramEnabled, !camera.histogram.isEmpty {
                     HStack {
                         Spacer()
@@ -67,6 +81,7 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
+            .zIndex(1)
 
             if let countdown {
                 Text("\(countdown)")
@@ -74,10 +89,11 @@ struct CameraScreen: View {
                     .foregroundStyle(.white)
                     .shadow(color: .black, radius: 12)
                     .accessibilityLabel("Décompte \(countdown)")
+                    .allowsHitTesting(false)
+                    .zIndex(2)
             }
 
-            if camera.isRunning, !camera.didSeeTip { tip }
-            if camera.permissionDenied { permission }
+            if camera.permissionDenied { permission.zIndex(3) }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: appear)
@@ -85,14 +101,13 @@ struct CameraScreen: View {
         .onChange(of: scenePhase) { _, phase in
             handlePhase(phase)
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsSheet(camera: camera, prompter: prompter)
-        }
-        .sheet(isPresented: $showScript) {
-            ScriptSheet(prompter: prompter)
-        }
-        .sheet(isPresented: reviewShown) {
-            if let url = camera.reviewURL {
+        .sheet(item: $sheet, onDismiss: dismissSheet) { item in
+            switch item {
+            case .script:
+                ScriptSheet(prompter: prompter)
+            case .settings:
+                SettingsSheet(camera: camera, prompter: prompter)
+            case .review(let url):
                 ReviewSheet(
                     url: url,
                     save: camera.saveToPhotos,
@@ -100,6 +115,41 @@ struct CameraScreen: View {
                     close: camera.closeReview
                 )
             }
+        }
+        .onChange(of: camera.reviewURL) { _, url in
+            if let url {
+                sheet = .review(url)
+            } else if case .review = sheet {
+                sheet = nil
+            }
+        }
+    }
+
+    /// Zone de visée. Les boutons, dessinés au-dessus, reçoivent le toucher avant elle.
+    private var focusLayer: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            .gesture(
+                SpatialTapGesture().onEnded { value in
+                    camera.focus(atViewPoint: value.location)
+                }
+            )
+            .simultaneousGesture(
+                MagnificationGesture()
+                    .onChanged { scale in
+                        if pinchBase == nil { pinchBase = camera.zoom }
+                        camera.selectZoom((pinchBase ?? camera.zoom) * Float(scale))
+                    }
+                    .onEnded { _ in pinchBase = nil }
+            )
+    }
+
+    /// Ferme la relecture si on a balayé la feuille, sans refermer un autre écran à sa place.
+    private func dismissSheet() {
+        if sheet == nil, camera.reviewURL != nil {
+            camera.closeReview()
         }
     }
 
@@ -176,17 +226,19 @@ struct CameraScreen: View {
         }
     }
 
-    /// Lecture du texte, enregistrement, accès au script et aux réglages.
+    /// Lecture du texte, enregistrement, accès aux textes et aux réglages.
     private var dock: some View {
-        HStack(spacing: 14) {
-            roundButton("Texte", system: "text.alignleft") { showScript = true }
-            roundButton(prompter.isPlaying ? "Pause" : "Texte", system: prompter.isPlaying ? "pause.fill" : "play.fill") {
+        HStack(spacing: 8) {
+            dockButton("Textes", system: "list.bullet") { sheet = .script }
+            dockButton(prompter.isPlaying ? "Pause" : "Lecture", system: prompter.isPlaying ? "pause.fill" : "play.fill") {
                 prompter.toggle()
             }
             recordButton
-            roundButton("Début", system: "backward.end.fill") { prompter.restart() }
-            roundButton("Réglages", system: "slider.horizontal.3") { showSettings = true }
+            dockButton("Début", system: "backward.end.fill") { prompter.restart() }
+            dockButton("Réglages", system: "slider.horizontal.3") { sheet = .settings }
         }
+        .padding(8)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 22))
     }
 
     /// Bouton d’enregistrement. Il ne se lance que si la caméra tourne.
@@ -255,19 +307,22 @@ struct CameraScreen: View {
         .buttonStyle(.plain)
     }
 
-    /// Bouton rond de la barre du bas.
-    private func roundButton(_ label: String, system: String, action: @escaping () -> Void) -> some View {
+    /// Bouton de la barre du bas. Le fond montre tout de suite que le doigt a touché.
+    private func dockButton(_ label: String, system: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: system)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .foregroundStyle(.white)
-            .frame(width: 58, height: 52)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DockPressStyle())
         .accessibilityLabel(label)
     }
 
@@ -348,11 +403,16 @@ struct CameraScreen: View {
         }
     }
 
-    /// Présente la relecture tant qu’une prise vient d’être écrite.
-    private var reviewShown: Binding<Bool> {
-        Binding(
-            get: { camera.reviewURL != nil },
-            set: { if !$0 { camera.closeReview() } }
-        )
+}
+
+/// Assombrit le bouton tant que le doigt est dessus, pour confirmer le toucher.
+private struct DockPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                configuration.isPressed ? Theme.amber.opacity(0.45) : Color.white.opacity(0.14),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
