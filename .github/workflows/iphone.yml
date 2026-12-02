@@ -17,8 +17,17 @@ jobs:
       - name: Récupérer le projet
         uses: actions/checkout@v4
 
-      - name: Voir la version de Xcode
-        run: xcodebuild -version
+      - name: Choisir Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          elif [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          elif [ -d /Applications/Xcode_26.1.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          fi
+          xcodebuild -version
 
       - name: Compiler pour iPhone
         run: |

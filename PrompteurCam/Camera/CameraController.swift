@@ -1010,7 +1010,7 @@ private extension CameraController {
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
             let spaces = chosen.format.supportedColorSpaces
-            let available = ColorSpaceChoice.allCases.filter { spaces.contains($0.avSpace) }
+            let available = ColorSpaceChoice.supported(by: Array(spaces))
             let actual = ColorSpaceChoice.preferred(snapshot.colorSpace, among: available)
             if spaces.contains(actual.avSpace) {
                 device.activeColorSpace = actual.avSpace
@@ -1151,7 +1151,7 @@ private extension CameraController {
     func publishCapabilities(device: AVCaptureDevice, facts: FormatFacts, snapshot: CameraSettings) {
         let rates = FormatCatalog.frameRates(for: facts.format)
         let buckets = FormatCatalog.availableBuckets(FormatCatalog.facts(for: device), fps: snapshot.fps)
-        let colors = ColorSpaceChoice.allCases.filter { facts.colorSpaces.contains($0.avSpace) }
+        let colors = ColorSpaceChoice.supported(by: facts.colorSpaces)
         let minISO = device.activeFormat.minISO
         let maxISO = device.activeFormat.maxISO
         publish {

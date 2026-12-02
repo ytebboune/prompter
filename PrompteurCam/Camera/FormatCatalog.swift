@@ -109,14 +109,21 @@ enum ColorSpaceChoice: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Valeur AVFoundation correspondante. Log 2 vaut 4 depuis iOS 26 ; les SDK plus anciens n’ont pas le nom.
+    /// Valeur AVFoundation. Apple Log 2 n’existe qu’à partir d’iOS 26 : avant, on retombe sur Apple Log.
     var avSpace: AVCaptureColorSpace {
+        resolvedSpace() ?? .appleLog
+    }
+
+    /// Nil quand l’appareil ne connaît pas encore cet espace, pour ne pas le proposer à tort.
+    func resolvedSpace() -> AVCaptureColorSpace? {
         switch self {
         case .sdr: return .sRGB
         case .p3: return .P3_D65
         case .hlg: return .HLG_BT2020
         case .appleLog: return .appleLog
-        case .appleLog2: return Self.appleLog2Space
+        case .appleLog2:
+            guard #available(iOS 26.0, *) else { return nil }
+            return .appleLog2
         }
     }
 
@@ -125,8 +132,13 @@ enum ColorSpaceChoice: String, Codable, CaseIterable, Identifiable {
         self == .hlg || self == .appleLog || self == .appleLog2
     }
 
-    /// Apple Log 2, documenté par Apple comme la valeur brute 4.
-    private static let appleLog2Space = AVCaptureColorSpace(rawValue: 4)
+    /// Espaces de la liste que ce téléphone sait vraiment ouvrir.
+    static func supported(by spaces: [AVCaptureColorSpace]) -> [ColorSpaceChoice] {
+        allCases.filter { choice in
+            guard let space = choice.resolvedSpace() else { return false }
+            return spaces.contains(space)
+        }
+    }
 
     /// Garde la couleur demandée, sinon le Log le plus proche que ce format propose vraiment.
     static func preferred(_ requested: ColorSpaceChoice, among available: [ColorSpaceChoice]) -> ColorSpaceChoice {
