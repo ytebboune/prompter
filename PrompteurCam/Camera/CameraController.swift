@@ -735,11 +735,16 @@ private extension CameraController {
         }
     }
 
-    /// Prépare le micro en mode tournage, sans traitement « voix » agressif.
+    /// Prépare le micro en mode tournage. Le micro reste celui de l’iPhone :
+    /// le Bluetooth ne sert ici qu’à l’écoute, pas à remplacer le micro.
     func activateAudioSession() {
         let audio = AVAudioSession.sharedInstance()
         do {
-            try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try audio.setCategory(
+                .playAndRecord,
+                mode: .videoRecording,
+                options: [.defaultToSpeaker, .allowBluetoothA2DP]
+            )
             try audio.setPreferredSampleRate(48_000)
             try audio.setActive(true)
         } catch {
@@ -829,7 +834,7 @@ private extension CameraController {
             } else if spaces.contains(.sRGB) {
                 device.activeColorSpace = .sRGB
             }
-            if snapshot.colorSpace.isLogOrHDR, device.isVideoHDRSupported {
+            if snapshot.colorSpace.isLogOrHDR, spaces.contains(snapshot.colorSpace.avSpace) {
                 device.automaticallyAdjustsVideoHDREnabled = false
                 device.isVideoHDREnabled = true
             }
