@@ -86,25 +86,19 @@ final class LookRenderer {
         return UIImage(cgImage: rendered)
     }
 
-    /// Redresse l’image, puis la retourne gauche-droite dans le sens de l’écran si c’est la caméra avant.
-    /// Le miroir se fait après la rotation : avant, il devenait un retournement vertical et disparaissait.
+    /// Redresse l’image. Le miroir gauche-droite reste celui de la caméra avant.
+    /// Pas de retournement haut-bas : il affichait la tête en bas.
     private static func upright(_ image: CIImage, angleDegrees: CGFloat, mirror: Bool) -> CIImage {
         let extent = image.extent
         guard extent.width > 1, extent.height > 1 else { return image }
-        let rotation = CGAffineTransform(translationX: -extent.midX, y: -extent.midY)
-            .concatenating(CGAffineTransform(rotationAngle: -angleDegrees * .pi / 180))
-        let turned = image.transformed(by: rotation)
-        let box = turned.extent
-        var placed = turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
+        var transform = CGAffineTransform(translationX: -extent.midX, y: -extent.midY)
+        transform = transform.rotated(by: -angleDegrees * .pi / 180)
         if mirror {
-            let width = placed.extent.width
-            let flipped = placed.transformed(by: CGAffineTransform(scaleX: -1, y: 1))
-            placed = flipped.transformed(by: CGAffineTransform(translationX: width, y: 0))
+            transform = transform.scaledBy(x: -1, y: 1)
         }
-        // Core Image place le haut en bas. Sans ce retournement, la visée s’affiche tête en bas.
-        let height = placed.extent.height
-        let upright = placed.transformed(by: CGAffineTransform(scaleX: 1, y: -1))
-        return upright.transformed(by: CGAffineTransform(translationX: 0, y: height))
+        let turned = image.transformed(by: transform)
+        let box = turned.extent
+        return turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
     }
 
     /// Cube 17³. Le rouge varie le plus vite, comme l’attend Core Image.
