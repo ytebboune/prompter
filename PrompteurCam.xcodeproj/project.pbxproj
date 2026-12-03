@@ -23,6 +23,7 @@
 		A10000000000000000000119 /* HudView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* HudView.swift */; };
 		A1000000000000000000011B /* CameraScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000011A /* CameraScreen.swift */; };
 		A1000000000000000000011D /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000011C /* Sheets.swift */; };
+		A10000000000000000000129 /* PrompterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000128 /* PrompterWindow.swift */; };
 		A10000000000000000000122 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* PrivacyInfo.xcprivacy */; };
 		A10000000000000000000124 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -45,6 +46,7 @@
 		A10000000000000000000118 /* HudView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HudView.swift; sourceTree = "<group>"; };
 		A1000000000000000000011A /* CameraScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraScreen.swift; sourceTree = "<group>"; };
 		A1000000000000000000011C /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		A10000000000000000000128 /* PrompterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompterWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000120 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000121 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A10000000000000000000123 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 				A1000000000000000000011A /* CameraScreen.swift */,
 				A10000000000000000000118 /* HudView.swift */,
 				A10000000000000000000114 /* PreviewRepresentable.swift */,
+				A10000000000000000000128 /* PrompterWindow.swift */,
 				A1000000000000000000011C /* Sheets.swift */,
 				A10000000000000000000116 /* TeleprompterOverlay.swift */,
 				A10000000000000000000112 /* Theme.swift */,
@@ -233,6 +236,7 @@
 				A10000000000000000000111 /* SettingsStore.swift in Sources */,
 				A10000000000000000000113 /* Theme.swift in Sources */,
 				A10000000000000000000115 /* PreviewRepresentable.swift in Sources */,
+				A10000000000000000000129 /* PrompterWindow.swift in Sources */,
 				A10000000000000000000117 /* TeleprompterOverlay.swift in Sources */,
 				A10000000000000000000119 /* HudView.swift in Sources */,
 				A1000000000000000000011B /* CameraScreen.swift in Sources */,

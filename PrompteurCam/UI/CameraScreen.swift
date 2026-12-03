@@ -5,6 +5,7 @@ struct CameraScreen: View {
     @StateObject private var camera = CameraController()
     @StateObject private var prompter = TeleprompterModel()
     @StateObject private var pump = FramePump()
+    @StateObject private var window = PrompterWindow()
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var panel: Panel?
@@ -59,6 +60,16 @@ struct CameraScreen: View {
 
             TeleprompterOverlay(model: prompter)
 
+            VStack {
+                PiPAnchor { source in
+                    window.attach(source: source, model: prompter)
+                }
+                .frame(width: 180, height: 100)
+                Spacer()
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
             VStack(spacing: 10) {
                 topBar
                 if camera.isRunning, !camera.didSeeTip { tip }
@@ -106,6 +117,7 @@ struct CameraScreen: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: appear)
+        .onAppear(perform: connectWindow)
         .onDisappear(perform: disappear)
         .onChange(of: scenePhase) { _, phase in
             handlePhase(phase)
@@ -272,6 +284,19 @@ struct CameraScreen: View {
     /// Lecture du texte, au milieu du bas : reculer, pause, avancer, et la vitesse.
     private var scriptTransport: some View {
         VStack(spacing: 14) {
+            Button(action: toggleWindow) {
+                HStack(spacing: 8) {
+                    Image(systemName: window.isOpen ? "pip.exit" : "pip.enter")
+                    Text(window.isOpen ? "Fermer la fenêtre" : "Fenêtre flottante")
+                }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(window.isOpen ? .black : .white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(window.isOpen ? Theme.amber : Color.white.opacity(0.16), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(window.isOpen ? "Fermer la fenêtre flottante" : "Ouvrir la fenêtre flottante")
             HStack(spacing: 8) {
                 Text("Vitesse")
                     .font(.system(size: 12, weight: .semibold))
@@ -470,14 +495,42 @@ struct CameraScreen: View {
         countdownTask?.cancel()
     }
 
+    /// Relie la fenêtre flottante à la caméra : elle la libère, puis la rend à la fermeture.
+    private func connectWindow() {
+        window.onHold = { await camera.holdForWindow() }
+        window.onResume = { camera.resumeFromWindow() }
+        window.onNotice = { camera.statusMessage = $0 }
+    }
+
+    /// Ouvre le texte au-dessus des autres apps, ou ferme cette fenêtre.
+    private func toggleWindow() {
+        if window.isOpen {
+            window.close()
+            return
+        }
+        guard !camera.isRecording else {
+            camera.statusMessage = "Arrête la prise avant d’ouvrir la fenêtre."
+            return
+        }
+        prompter.play()
+        Task {
+            await camera.holdForWindow()
+            window.open()
+        }
+    }
+
     /// Ferme proprement une prise si l’app passe à l’arrière-plan, puis reprend la visée.
     private func handlePhase(_ phase: ScenePhase) {
         if phase == .background {
             countdownTask?.cancel()
             countdown = nil
-            Task { await camera.handleBackground() }
+            if window.isFloating {
+                window.noteBackground()
+            } else {
+                Task { await camera.handleBackground() }
+            }
         } else if phase == .active {
-            camera.start()
+            window.noteForeground()
         }
     }
 

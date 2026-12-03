@@ -101,6 +101,8 @@ final class CameraController: NSObject, ObservableObject {
     private var pixelHeight = 1080
     private var configured = false
     private var startInFlight = false
+    private let holdLock = NSLock()
+    private var heldForWindow = false
     private var frameSkip = 0
     private var lastMeter = Date.distantPast
     private var recordingStartedAt: Date?
@@ -178,7 +180,7 @@ final class CameraController: NSObject, ObservableObject {
 
     /// Demande la caméra et le micro, puis démarre la visée. Sans accord, rien n’est ouvert.
     func start() {
-        guard !isRunning, !startInFlight else { return }
+        guard !isHeldForWindow(), !isRunning, !startInFlight else { return }
         startInFlight = true
         Task {
             let video = await AVCaptureDevice.requestAccess(for: .video)
@@ -208,6 +210,45 @@ final class CameraController: NSObject, ObservableObject {
             if self.session.isRunning { self.session.stopRunning() }
         }
         isRunning = false
+    }
+
+    /// Coupe la caméra et le micro pour laisser une autre app filmer. La fenêtre de texte peut rester ouverte.
+    func holdForWindow() async {
+        setHeldForWindow(true)
+        if isRecording {
+            await stopRecording()
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            sessionQueue.async { [weak self] in
+                if let self, self.session.isRunning { self.session.stopRunning() }
+                continuation.resume()
+            }
+        }
+        await MainActor.run {
+            self.isRunning = false
+            self.startInFlight = false
+        }
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    /// Rend la caméra à cette app après la fermeture de la fenêtre flottante.
+    func resumeFromWindow() {
+        setHeldForWindow(false)
+        start()
+    }
+
+    /// Vrai tant que la fenêtre flottante garde la caméra libre pour une autre app.
+    private func isHeldForWindow() -> Bool {
+        holdLock.lock()
+        defer { holdLock.unlock() }
+        return heldForWindow
+    }
+
+    /// Mémorise que la caméra doit rester libre, ou qu’elle peut reprendre.
+    private func setHeldForWindow(_ value: Bool) {
+        holdLock.lock()
+        heldForWindow = value
+        holdLock.unlock()
     }
 
     /// Reçoit la visée pour la tenir droite, et pour y poser le rendu coloré sans redessiner l’écran.
@@ -811,11 +852,16 @@ private extension CameraController {
 
     /// Démarre une session déjà prête, ou la construit.
     func resumeOrConfigure() {
+        if isHeldForWindow() {
+            publish { $0.isRunning = false; $0.startInFlight = false }
+            return
+        }
         if session.isRunning {
             publish { $0.isRunning = true; $0.startInFlight = false }
             return
         }
         if configured, !session.inputs.isEmpty {
+            activateAudioSession()
             session.startRunning()
             let running = session.isRunning
             publish { $0.isRunning = running; $0.startInFlight = false }
