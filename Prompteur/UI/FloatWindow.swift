@@ -285,13 +285,21 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
     init(model: TeleprompterModel) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
-        preferredContentSize = CGSize(width: 480, height: 270)
+        requestLargestSize()
     }
 
     required init?(coder: NSCoder) { nil }
 
+    /// Demande le plus grand cadre possible. iOS le ramène à son propre plafond, qu’on peut encore pincer.
+    private func requestLargestSize() {
+        let screen = UIScreen.main.bounds
+        let longSide = max(screen.width, screen.height)
+        preferredContentSize = CGSize(width: longSide * 0.92, height: longSide)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        requestLargestSize()
         view.backgroundColor = .black
         view.accessibilityLabel = "Prompteur"
         scroll.backgroundColor = .black

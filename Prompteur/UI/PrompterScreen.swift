@@ -59,6 +59,18 @@ struct PrompterScreen: View {
     /// Réglages du départ et les deux boutons : fenêtre, puis prise.
     private var controls: some View {
         VStack(spacing: 12) {
+            sliderRow(
+                "Vitesse",
+                value: prompter.speed,
+                range: 16...240,
+                change: prompter.setSpeed
+            )
+            sliderRow(
+                "Taille",
+                value: prompter.fontSize,
+                range: 22...72,
+                change: prompter.setFontSize
+            )
             HStack {
                 Text("Décalage")
                     .font(.system(size: 13, weight: .semibold))
@@ -96,6 +108,30 @@ struct PrompterScreen: View {
         }
         .padding(14)
         .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    /// Curseur borné. La valeur affichée est celle réellement mémorisée.
+    private func sliderRow(
+        _ title: String,
+        value: Double,
+        range: ClosedRange<Double>,
+        change: @escaping (Double) -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 62, alignment: .leading)
+            Slider(value: Binding(get: { value }, set: change), in: range)
+                .tint(Theme.amber)
+            Text("\(Int(value.rounded()))")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+                .frame(width: 32, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
     }
 
     /// Petit bouton du bas.
