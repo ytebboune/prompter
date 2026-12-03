@@ -95,11 +95,16 @@ struct PrompterScreen: View {
                     window.matchScreen()
                 }
                 cueButton(
-                    prompter.isPlaying ? "Pause" : "Lecture",
-                    system: prompter.isPlaying ? "pause.fill" : "play.fill"
+                    window.isReading || prompter.isPlaying ? "Pause" : "Lecture",
+                    system: window.isReading || prompter.isPlaying ? "pause.fill" : "play.fill"
                 ) {
-                    prompter.toggle()
-                    window.matchScreen()
+                    if window.isReading || prompter.isPlaying {
+                        prompter.pause()
+                        window.followPlayback(false)
+                    } else {
+                        prompter.play()
+                        window.followPlayback(true)
+                    }
                 }
                 cueButton("Phrase suivante", system: "forward.fill") {
                     prompter.jumpSentences(1)
@@ -107,6 +112,7 @@ struct PrompterScreen: View {
                 }
                 cueButton("Début", system: "backward.end.fill") {
                     prompter.restart()
+                    window.followPlayback(false)
                     window.matchScreen()
                 }
             }

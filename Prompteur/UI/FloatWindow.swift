@@ -41,6 +41,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
     @Published private(set) var isOpen = false
     @Published private(set) var isReady = false
     @Published private(set) var badge = ""
+    @Published private(set) var isReading = false
     var onNotice: ((String) -> Void)?
 
     private var model: TeleprompterModel?
@@ -55,6 +56,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
     private var shownSecond = -1
     private var delay = CueDelay.load()
     private var pipOffset: CGFloat = 0
+    private var reading = false
 
     private enum Phase {
         case idle
@@ -121,11 +123,20 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
         call?.show(offset: pipOffset)
     }
 
+    /// La pause et la lecture de l’écran valent aussi pour la fenêtre.
+    /// La fin du texte à l’écran ne doit pas couper la fenêtre : son texte est plus long.
+    func followPlayback(_ playing: Bool) {
+        reading = playing
+        isReading = playing
+    }
+
     /// Ferme la fenêtre et arrête le texte.
     func close() {
         wantsOpen = false
         phase = .idle
         pipOffset = 0
+        reading = false
+        isReading = false
         setBadge("")
         model?.pause()
         stopClock()
@@ -197,11 +208,13 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
             revealSecond()
             if remaining <= 0 {
                 phase = .rolling
+                reading = true
+                isReading = true
                 setBadge("")
                 model?.play()
             }
         case .rolling:
-            guard let model, model.isPlaying, let limit = call?.scrollLimit() else { return }
+            guard reading, let model, let limit = call?.scrollLimit() else { return }
             let step = CGFloat(model.speed * delta)
             pipOffset = min(limit, pipOffset + step)
             call?.show(offset: pipOffset)
@@ -238,6 +251,8 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
             self.isOpen = false
             self.phase = .idle
             self.pipOffset = 0
+            self.reading = false
+            self.isReading = false
             self.setBadge("")
             self.model?.pause()
             self.stopClock()
@@ -320,6 +335,7 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         scroll.backgroundColor = .black
         scroll.isScrollEnabled = false
         scroll.clipsToBounds = true
+        scroll.contentInsetAdjustmentBehavior = .never
         label.textColor = .white
         label.textAlignment = .center
         label.numberOfLines = 0
@@ -352,10 +368,11 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         cue.isHidden = text == nil
     }
 
-    /// Distance à parcourir pour amener la dernière ligne sur le repère de cette fenêtre.
+    /// Distance pour poser la dernière ligne sur le repère, avec une ligne de marge.
     func scrollLimit() -> CGFloat? {
-        guard label.frame.height > 1, scroll.bounds.width > 1 else { return nil }
-        return label.frame.height
+        guard label.frame.height > 1, scroll.bounds.height > 1 else { return nil }
+        let guideY = scroll.bounds.height * 0.14
+        return label.frame.maxY - guideY + model.fontSize * 1.6
     }
 
     /// Amène le texte à la distance déjà parcourue dans cette fenêtre, pas celle de l’écran.
@@ -406,14 +423,15 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         view.setNeedsLayout()
     }
 
-    /// Cale la largeur du texte sur la fenêtre.
+    /// Cale la largeur du texte. Le contenu est assez haut pour que la dernière ligne atteigne le repère.
     private func layoutLabel() {
         let width = max(1, scroll.bounds.width - 24)
         label.preferredMaxLayoutWidth = width
         let size = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        let top = scroll.bounds.height * 0.14
-        label.frame = CGRect(x: 12, y: top, width: width, height: max(size.height, 1))
-        scroll.contentSize = CGSize(width: scroll.bounds.width, height: label.frame.maxY + top)
+        let guideY = scroll.bounds.height * 0.14
+        label.frame = CGRect(x: 12, y: guideY, width: width, height: max(size.height, 1))
+        let limit = scrollLimit() ?? 0
+        scroll.contentSize = CGSize(width: scroll.bounds.width, height: scroll.bounds.height + limit)
     }
 
     /// Retourne le texte si le miroir de vitre est actif.
