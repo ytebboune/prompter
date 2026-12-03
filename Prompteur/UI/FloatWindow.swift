@@ -54,6 +54,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
     private var remaining = 0.0
     private var shownSecond = -1
     private var delay = CueDelay.load()
+    private var pipOffset: CGFloat = 0
 
     private enum Phase {
         case idle
@@ -84,7 +85,9 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
     /// Ouvre la fenêtre, texte au début, en attente du départ.
     func arm() {
         delay = CueDelay.load()
+        pipOffset = 0
         model?.restart()
+        call?.show(offset: 0)
         phase = .waiting
         setBadge("Prêt")
         wantsOpen = true
@@ -114,6 +117,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
     func close() {
         wantsOpen = false
         phase = .idle
+        pipOffset = 0
         setBadge("")
         model?.pause()
         stopClock()
@@ -129,6 +133,8 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
         delay = CueDelay.load()
         remaining = Double(delay)
         shownSecond = -1
+        pipOffset = 0
+        call?.show(offset: 0)
         phase = .counting
         revealSecond()
         startClock()
@@ -171,7 +177,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
         lastTick = nil
     }
 
-    /// Avance le décompte, puis le texte seulement quand l’app n’est plus devant.
+    /// Avance le décompte, puis tout le texte de la fenêtre, jusqu’à sa dernière ligne.
     private func tick() {
         let now = CACurrentMediaTime()
         let delta = min(0.05, lastTick.map { now - $0 } ?? 0)
@@ -187,9 +193,10 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
                 model?.play()
             }
         case .rolling:
-            guard UIApplication.shared.applicationState != .active, let model else { return }
-            model.advance(delta)
-            call?.show(offset: model.offset)
+            guard let model, let limit = call?.scrollLimit() else { return }
+            let step = CGFloat(model.speed * delta)
+            pipOffset = min(limit, pipOffset + step)
+            call?.show(offset: pipOffset)
         case .idle, .waiting:
             break
         }
@@ -222,6 +229,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
             guard let self else { return }
             self.isOpen = false
             self.phase = .idle
+            self.pipOffset = 0
             self.setBadge("")
             self.model?.pause()
             self.stopClock()
@@ -281,6 +289,7 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
     private let guide = UIView()
     private let cue = UILabel()
     private var bag = Set<AnyCancellable>()
+    private var placedOffset: CGFloat = 0
 
     init(model: TeleprompterModel) {
         self.model = model
@@ -290,11 +299,9 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
 
     required init?(coder: NSCoder) { nil }
 
-    /// Demande le plus grand cadre possible. iOS le ramène à son propre plafond, qu’on peut encore pincer.
+    /// Cadre horizontal : iOS donne alors toute la largeur permise. Un cadre haut restait étroit.
     private func requestLargestSize() {
-        let screen = UIScreen.main.bounds
-        let longSide = max(screen.width, screen.height)
-        preferredContentSize = CGSize(width: longSide * 0.92, height: longSide)
+        preferredContentSize = CGSize(width: 1920, height: 1080)
     }
 
     override func viewDidLoad() {
@@ -328,7 +335,7 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         guide.frame = CGRect(x: 16, y: guideY, width: max(0, view.bounds.width - 32), height: 3)
         cue.frame = view.bounds
         layoutLabel()
-        show(offset: model.offset)
+        applyOffset()
     }
 
     /// Affiche le décompte, ou le retire pour laisser lire le texte.
@@ -337,9 +344,21 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         cue.isHidden = text == nil
     }
 
-    /// Amène le texte à la distance déjà parcourue.
+    /// Distance à parcourir pour amener la dernière ligne sur le repère de cette fenêtre.
+    func scrollLimit() -> CGFloat? {
+        guard label.frame.height > 1, scroll.bounds.width > 1 else { return nil }
+        return label.frame.height
+    }
+
+    /// Amène le texte à la distance déjà parcourue dans cette fenêtre, pas celle de l’écran.
     func show(offset: CGFloat) {
-        let y = max(0, offset)
+        placedOffset = max(0, offset)
+        applyOffset()
+    }
+
+    /// Repose le décalage après un changement de taille de la fenêtre.
+    private func applyOffset() {
+        let y = min(placedOffset, scrollLimit() ?? placedOffset)
         guard abs(scroll.contentOffset.y - y) > 0.5 else { return }
         scroll.contentOffset = CGPoint(x: 0, y: y)
     }
@@ -353,10 +372,6 @@ final class CueCallController: AVPictureInPictureVideoCallViewController {
         model.$fontSize
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.renderText() }
-            .store(in: &bag)
-        model.$offset
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] offset in self?.show(offset: offset) }
             .store(in: &bag)
         model.$mirrored
             .receive(on: DispatchQueue.main)
