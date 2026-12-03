@@ -51,7 +51,7 @@ struct PrompterScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { window.noteBackground() }
         }
-        .sheet(isPresented: $showScripts) {
+        .sheet(isPresented: $showScripts, onDismiss: { window.matchScreen() }) {
             PrompterScripts(prompter: prompter)
         }
     }
@@ -89,6 +89,27 @@ struct PrompterScreen: View {
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.7))
                 .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                cueButton("Phrase précédente", system: "backward.fill") {
+                    prompter.jumpSentences(-1)
+                    window.matchScreen()
+                }
+                cueButton(
+                    prompter.isPlaying ? "Pause" : "Lecture",
+                    system: prompter.isPlaying ? "pause.fill" : "play.fill"
+                ) {
+                    prompter.toggle()
+                    window.matchScreen()
+                }
+                cueButton("Phrase suivante", system: "forward.fill") {
+                    prompter.jumpSentences(1)
+                    window.matchScreen()
+                }
+                cueButton("Début", system: "backward.end.fill") {
+                    prompter.restart()
+                    window.matchScreen()
+                }
+            }
             HStack(spacing: 8) {
                 smallButton("Textes", system: "list.bullet") { showScripts = true }
                 smallButton(window.isOpen ? "Fermer" : "Fenêtre", system: window.isOpen ? "pip.exit" : "pip.enter") {
@@ -131,6 +152,20 @@ struct PrompterScreen: View {
                 .frame(width: 32, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+    }
+
+    /// Bouton rond pour déplacer le texte : phrase précédente, lecture, phrase suivante, début.
+    private func cueButton(_ title: String, system: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: system)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Color.white.opacity(0.16), in: Circle())
+        }
+        .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 
@@ -177,43 +212,82 @@ struct PrompterScreen: View {
     }
 }
 
-/// Saisie du texte. Le corps est borné et les caractères nuls sont retirés.
+/// Édition du texte et liste de ceux déjà gardés sur le téléphone.
 private struct PrompterScripts: View {
     @ObservedObject var prompter: TeleprompterModel
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var draft = ""
+    @State private var editingID: UUID?
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                TextField("Titre", text: titleBinding)
-                    .font(.headline)
-                TextEditor(text: draftBinding)
-                    .font(.system(size: 20, weight: .semibold))
-                    .scrollContentBackground(.hidden)
-                Button("Enregistrer le texte", action: save)
-                    .font(.headline)
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Theme.amber, in: RoundedRectangle(cornerRadius: 12))
+            List {
+                Section("Ce texte") {
+                    TextField("Titre", text: titleBinding)
+                        .font(.headline)
+                    TextEditor(text: draftBinding)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(minHeight: 180)
+                        .scrollContentBackground(.hidden)
+                }
+                Section {
+                    if prompter.library.isEmpty {
+                        Text("Aucun texte enregistré.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(prompter.library) { item in
+                        Button {
+                            select(item)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(item.title)
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    if item.id == editingID {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Theme.amber)
+                                    }
+                                }
+                                Text(excerpt(item.body))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Text(item.updatedAt, style: .date)
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onDelete(perform: remove)
+                } header: {
+                    Text("Mémoire")
+                } footer: {
+                    Text("Touche un titre pour l’afficher. Glisse-le vers la gauche pour l’effacer. Rien ne quitte le téléphone.")
+                }
             }
-            .padding(16)
+            .scrollContentBackground(.hidden)
             .background(Color.black)
-            .navigationTitle("Texte")
+            .navigationTitle("Textes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Fermer") { dismiss() }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Enregistrer", action: save)
+                        .fontWeight(.semibold)
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Nouveau texte", action: newDraft)
+                }
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear {
-            title = prompter.title
-            draft = prompter.script
-        }
+        .onAppear(perform: loadCurrent)
     }
 
     /// Le titre reste sur une ligne et dans la limite stockée.
@@ -229,9 +303,49 @@ private struct PrompterScripts: View {
         )
     }
 
+    /// Reprend le texte affiché dans le formulaire.
+    private func loadCurrent() {
+        title = prompter.title
+        draft = prompter.script
+        editingID = prompter.activeID
+    }
+
+    /// Affiche un texte déjà gardé.
+    private func select(_ item: SavedScript) {
+        title = item.title
+        draft = item.body
+        editingID = item.id
+        prompter.use(item)
+    }
+
+    /// Vide le formulaire. Le texte à l’écran ne change qu’à l’enregistrement.
+    private func newDraft() {
+        title = ""
+        draft = ""
+        editingID = nil
+    }
+
     /// Garde le texte sur le téléphone et l’affiche.
     private func save() {
-        prompter.remember(title: title, body: draft, id: prompter.activeID)
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        prompter.remember(title: title, body: draft, id: editingID)
         dismiss()
+    }
+
+    /// Retire les textes demandés. Un glissement vers la gauche suffit.
+    private func remove(_ offsets: IndexSet) {
+        let removed = Set(offsets.map { prompter.library[$0].id })
+        prompter.deleteScripts(at: offsets)
+        if let editingID, removed.contains(editingID) { self.editingID = nil }
+    }
+
+    /// Première ligne, raccourcie, pour reconnaître un texte dans la liste.
+    private func excerpt(_ body: String) -> String {
+        let line = body
+            .split(whereSeparator: \.isNewline)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let line else { return "Texte vide" }
+        return line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 }

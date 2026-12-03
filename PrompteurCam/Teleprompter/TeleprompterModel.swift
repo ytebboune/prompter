@@ -199,6 +199,13 @@ final class TeleprompterModel: ObservableObject {
         SettingsStore.save(settings)
     }
 
+    /// Part déjà lue, de 0 au début à 1 quand la dernière ligne est sur le repère.
+    var progress: CGFloat {
+        let limit = maxOffset
+        guard limit > 1 else { return 0 }
+        return min(1, max(0, offset / limit))
+    }
+
     /// Distance à parcourir pour amener la dernière ligne sur le repère.
     private var maxOffset: CGFloat {
         max(0, textHeight - CGFloat(fontSize * 1.35))

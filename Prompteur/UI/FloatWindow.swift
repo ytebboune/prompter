@@ -113,6 +113,14 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
         beginCountdown()
     }
 
+    /// Aligne la fenêtre sur la position du texte à l’écran, après un saut ou un retour au début.
+    func matchScreen() {
+        guard let model else { return }
+        let limit = call?.scrollLimit() ?? 0
+        pipOffset = model.progress * limit
+        call?.show(offset: pipOffset)
+    }
+
     /// Ferme la fenêtre et arrête le texte.
     func close() {
         wantsOpen = false
@@ -193,7 +201,7 @@ final class FloatWindow: NSObject, ObservableObject, AVPictureInPictureControlle
                 model?.play()
             }
         case .rolling:
-            guard let model, let limit = call?.scrollLimit() else { return }
+            guard let model, model.isPlaying, let limit = call?.scrollLimit() else { return }
             let step = CGFloat(model.speed * delta)
             pipOffset = min(limit, pipOffset + step)
             call?.show(offset: pipOffset)
