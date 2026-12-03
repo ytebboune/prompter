@@ -86,8 +86,8 @@ final class LookRenderer {
         return UIImage(cgImage: rendered)
     }
 
-    /// Redresse l’image. Le miroir gauche-droite reste celui de la caméra avant.
-    /// Pas de retournement haut-bas : il affichait la tête en bas.
+    /// Redresse l’image, garde le miroir de la caméra avant, puis la tourne d’un demi-tour.
+    /// Sans ce demi-tour, la visée arrive tête en bas.
     private static func upright(_ image: CIImage, angleDegrees: CGFloat, mirror: Bool) -> CIImage {
         let extent = image.extent
         guard extent.width > 1, extent.height > 1 else { return image }
@@ -98,7 +98,20 @@ final class LookRenderer {
         }
         let turned = image.transformed(by: transform)
         let box = turned.extent
-        return turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
+        let placed = turned.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
+        return halfTurn(placed)
+    }
+
+    /// Tourne l’image déjà droite de 180° autour de son centre, puis la recale à l’origine.
+    private static func halfTurn(_ image: CIImage) -> CIImage {
+        let width = image.extent.width
+        let height = image.extent.height
+        let spin = CGAffineTransform(translationX: -width / 2, y: -height / 2)
+            .concatenating(CGAffineTransform(rotationAngle: .pi))
+            .concatenating(CGAffineTransform(translationX: width / 2, y: height / 2))
+        let spun = image.transformed(by: spin)
+        let box = spun.extent
+        return spun.transformed(by: CGAffineTransform(translationX: -box.origin.x, y: -box.origin.y))
     }
 
     /// Cube 17³. Le rouge varie le plus vite, comme l’attend Core Image.
