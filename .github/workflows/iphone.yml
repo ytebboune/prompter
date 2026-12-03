@@ -65,3 +65,59 @@ jobs:
           path: PrompteurCam-non-signe.ipa
           retention-days: 14
           if-no-files-found: error
+
+  prompteur:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+
+      - name: Choisir Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          elif [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          elif [ -d /Applications/Xcode_26.1.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          fi
+          xcodebuild -version
+
+      - name: Compiler le prompteur
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project PrompteurCam.xcodeproj \
+            -scheme Prompteur \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/derived-prompteur" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Empaqueter le prompteur
+        run: |
+          set -euo pipefail
+          APP="$(find "$RUNNER_TEMP/derived-prompteur/Build/Products" -path '*iphoneos*' -name 'Prompteur.app' -type d | head -n 1)"
+          test -n "$APP"
+          test -d "$APP"
+          STAGE="$RUNNER_TEMP/stage-prompteur"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+          rm -rf "$STAGE/Payload/Prompteur.app/_CodeSignature"
+          (cd "$STAGE" && zip -qry "$GITHUB_WORKSPACE/Prompteur-non-signe.ipa" Payload)
+          unzip -t "$GITHUB_WORKSPACE/Prompteur-non-signe.ipa"
+
+      - name: Publier le prompteur
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prompteur-iphone
+          path: Prompteur-non-signe.ipa
+          retention-days: 14
+          if-no-files-found: error

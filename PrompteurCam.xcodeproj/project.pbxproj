@@ -26,10 +26,26 @@
 		A10000000000000000000129 /* PrompterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000128 /* PrompterWindow.swift */; };
 		A10000000000000000000122 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* PrivacyInfo.xcprivacy */; };
 		A10000000000000000000124 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* Assets.xcassets */; };
+		A10000000000000000000170 /* TeleprompterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010E /* TeleprompterModel.swift */; };
+		A10000000000000000000171 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000110 /* SettingsStore.swift */; };
+		A10000000000000000000172 /* CameraMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000102 /* CameraMath.swift */; };
+		A10000000000000000000173 /* FormatCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* FormatCatalog.swift */; };
+		A10000000000000000000174 /* LookGrade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000126 /* LookGrade.swift */; };
+		A10000000000000000000175 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000112 /* Theme.swift */; };
+		A10000000000000000000176 /* TeleprompterOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* TeleprompterOverlay.swift */; };
+		A10000000000000000000177 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* Assets.xcassets */; };
+		A10000000000000000000179 /* PrompteurApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000178 /* PrompteurApp.swift */; };
+		A10000000000000000000181 /* PrompterScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000180 /* PrompterScreen.swift */; };
+		A10000000000000000000183 /* FloatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000182 /* FloatWindow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000024 /* PrompteurCam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PrompteurCam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000186 /* Prompteur.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prompteur.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000178 /* PrompteurApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompteurApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000180 /* PrompterScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompterScreen.swift; sourceTree = "<group>"; };
+		A10000000000000000000182 /* FloatWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatWindow.swift; sourceTree = "<group>"; };
+		A10000000000000000000184 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000100 /* PrompteurCamApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompteurCamApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000102 /* CameraMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMath.swift; sourceTree = "<group>"; };
 		A10000000000000000000104 /* FormatCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatCatalog.swift; sourceTree = "<group>"; };
@@ -60,6 +76,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000188 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -67,6 +90,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* PrompteurCam */,
+				A10000000000000000000193 /* Prompteur */,
 				A10000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -90,6 +114,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000024 /* PrompteurCam.app */,
+				A10000000000000000000186 /* Prompteur.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -154,6 +179,33 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000193 /* Prompteur */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000194 /* App */,
+				A10000000000000000000195 /* UI */,
+				A10000000000000000000184 /* Info.plist */,
+			);
+			path = Prompteur;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000194 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000178 /* PrompteurApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000195 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000182 /* FloatWindow.swift */,
+				A10000000000000000000180 /* PrompterScreen.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -174,6 +226,23 @@
 			productReference = A10000000000000000000024 /* PrompteurCam.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A10000000000000000000185 /* Prompteur */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000190 /* Build configuration list for PBXNativeTarget "Prompteur" */;
+			buildPhases = (
+				A10000000000000000000187 /* Sources */,
+				A10000000000000000000188 /* Frameworks */,
+				A10000000000000000000189 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Prompteur;
+			productName = Prompteur;
+			productReference = A10000000000000000000186 /* Prompteur.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -184,6 +253,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					A10000000000000000000020 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A10000000000000000000185 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -203,6 +275,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000020 /* PrompteurCam */,
+				A10000000000000000000185 /* Prompteur */,
 			);
 		};
 /* End PBXProject section */
@@ -214,6 +287,14 @@
 			files = (
 				A10000000000000000000124 /* Assets.xcassets in Resources */,
 				A10000000000000000000122 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000189 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000177 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -241,6 +322,23 @@
 				A10000000000000000000119 /* HudView.swift in Sources */,
 				A1000000000000000000011B /* CameraScreen.swift in Sources */,
 				A1000000000000000000011D /* Sheets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000187 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000179 /* PrompteurApp.swift in Sources */,
+				A10000000000000000000181 /* PrompterScreen.swift in Sources */,
+				A10000000000000000000183 /* FloatWindow.swift in Sources */,
+				A10000000000000000000170 /* TeleprompterModel.swift in Sources */,
+				A10000000000000000000171 /* SettingsStore.swift in Sources */,
+				A10000000000000000000172 /* CameraMath.swift in Sources */,
+				A10000000000000000000173 /* FormatCatalog.swift in Sources */,
+				A10000000000000000000174 /* LookGrade.swift in Sources */,
+				A10000000000000000000175 /* Theme.swift in Sources */,
+				A10000000000000000000176 /* TeleprompterOverlay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -350,6 +448,63 @@
 			buildConfigurations = (
 				A10000000000000000000034 /* Debug */,
 				A10000000000000000000035 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000191 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Prompteur/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fr.perso.prompteur;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000192 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Prompteur/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fr.perso.prompteur;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A10000000000000000000190 /* Build configuration list for PBXNativeTarget "Prompteur" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000191 /* Debug */,
+				A10000000000000000000192 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
